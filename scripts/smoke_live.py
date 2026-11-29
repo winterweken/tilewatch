@@ -10,7 +10,9 @@ from pathlib import Path
 from tilewatch import cli
 
 EXPECTED_TILES = 165
-EXPECTED_2021_SKP = 91  # "The 2025 tile is from 2021": 91 of 165 SketchUp tiles are November 2021 files
+# "The 2025 tile is from 2021": 91 of 165 SketchUp tiles match their November 2021 file by timestamp and byte count,
+# i.e. the current file is the same file the 2021 folder serves.
+EXPECTED_2021_SKP = 91
 
 
 def main() -> int:
@@ -26,21 +28,22 @@ def main() -> int:
             return 1
     summary = json.loads((out / "summary.json").read_text())
     tile = json.loads((out / "tiles" / "50G_NORTH3.json").read_text())
-    n2021 = summary["skp_by_edition"].get("2021", 0)
+    features = json.loads((out / "tiles.geojson").read_text())["features"]
+    n2021 = sum(2021 in f["properties"]["skp"]["served_in"] for f in features)
     problems = []
     if summary["tiles"] != EXPECTED_TILES:
         problems.append(f"{summary['tiles']} tiles, expected {EXPECTED_TILES}")
     if tile["skp"]["edition"] != "2021":
         problems.append(f"50G_NORTH3 SketchUp edition {tile['skp']['edition']}, expected 2021")
     if n2021 != EXPECTED_2021_SKP:
-        problems.append(f"{n2021} SketchUp files from the 2021 edition, expected {EXPECTED_2021_SKP}")
+        problems.append(f"{n2021} SketchUp files are the 2021 folder's file, expected {EXPECTED_2021_SKP}")
     print("SketchUp by edition:", summary["skp_by_edition"])
     print("AutoCAD by edition:", summary["dwg_by_edition"])
     print("50G_NORTH3 SketchUp served in:", tile["skp"]["served_in"])
     if problems:
         print("MISMATCH: " + "; ".join(problems))
         return 1
-    print(f"{summary['tiles']} tiles, {n2021} SketchUp files from the 2021 edition: OK")
+    print(f"{summary['tiles']} tiles, {n2021} SketchUp files are the 2021 folder's file: OK")
     return 0
 
 
