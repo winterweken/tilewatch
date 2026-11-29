@@ -119,3 +119,37 @@ def test_a_few_files_disappearing_are_real_events(conn):
     gone = {tiles[0].skp_url: obs(tiles[0].skp_url, present=False, status=404)}
     run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(*tiles), head_many_fn=heads(gone))
     assert ("file_no_longer_served", "T0") in events(conn)
+
+
+def _night(conn, n, tiles, overrides=None):
+    run_observe(conn, None, NOW + timedelta(days=n), fetch_index_fn=index_of(*tiles), head_many_fn=heads(overrides))
+
+
+def test_mass_removal_is_accepted_on_the_third_night_in_a_row(conn):
+    tiles = [tile(f"T{i}") for i in range(20)]
+    _night(conn, 0, tiles)
+    dwg_gone = {t.dwg_url: obs(t.dwg_url, present=False, status=404) for t in tiles}
+    _night(conn, 1, tiles, dwg_gone)
+    _night(conn, 2, tiles, dwg_gone)
+    assert [k for k, _ in events(conn)].count("file_no_longer_served") == 0
+    _night(conn, 3, tiles, dwg_gone)
+    kinds = [k for k, _ in events(conn)]
+    assert kinds.count("file_no_longer_served") == 20
+    assert kinds.count("source_unavailable") == 2  # nights 1 and 2 only
+    last = conn.execute("SELECT ok FROM fetches WHERE source='tile_files' ORDER BY id DESC LIMIT 1").fetchone()
+    assert last["ok"] == 1
+    # And it stays settled: night 4 says nothing new.
+    _night(conn, 4, tiles, dwg_gone)
+    assert [k for k, _ in events(conn)].count("file_no_longer_served") == 20
+    assert [k for k, _ in events(conn)].count("source_unavailable") == 2
+
+
+def test_a_night_with_the_files_back_restarts_the_count(conn):
+    tiles = [tile(f"T{i}") for i in range(20)]
+    _night(conn, 0, tiles)
+    dwg_gone = {t.dwg_url: obs(t.dwg_url, present=False, status=404) for t in tiles}
+    _night(conn, 1, tiles, dwg_gone)
+    _night(conn, 2, tiles)
+    _night(conn, 3, tiles, dwg_gone)
+    _night(conn, 4, tiles, dwg_gone)
+    assert [k for k, _ in events(conn)].count("file_no_longer_served") == 0

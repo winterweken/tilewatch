@@ -15,6 +15,9 @@ FORMATS = ("skp", "dwg")
 # More than this many current files flipping from served to absent in one run reads as an outage.
 MASS_VANISH_MIN = 10
 MASS_VANISH_SHARE = 0.10
+# ...unless the same files were already held back as suspect on the nights before: then it is accepted as real.
+MASS_VANISH_NIGHTS = 3
+SUSPECT = "suspect: "
 
 
 @dataclass
@@ -107,16 +110,20 @@ def _run(conn, client, now, first_run, fetch_index_fn, head_many_fn) -> RunResul
     wanted = [(t.name, fmt, t.skp_url if fmt == "skp" else t.dwg_url) for t in tiles for fmt in FORMATS]
     observed = head_many_fn(client, [url for _, _, url in wanted])
     previous = {(name, fmt): (None if first_run else last_good_obs(conn, name, fmt)) for name, fmt, _ in wanted}
-    vanished = [url for name, fmt, url in wanted
+    vanished = [(name, fmt, url) for name, fmt, url in wanted
                 if previous[(name, fmt)] is not None and previous[(name, fmt)].present
                 and not observed[url].present and observed[url].error is None]
     suspect = len(vanished) > max(MASS_VANISH_MIN, MASS_VANISH_SHARE * len(wanted))
-    if suspect:
+    accepted = suspect and all(_held_back_before(conn, name, fmt, url) for name, fmt, url in vanished)
+    if accepted:
+        suspect = False
+    elif suspect:
         # The server answering "not here" for a large share at once is an outage or a move, not hundreds of removals.
         # Recorded as errors, so neither these events nor tomorrow's "served again" are produced.
-        for url in vanished:
+        for _, _, url in vanished:
             o = observed[url]
-            observed[url] = FileObs(o.url, o.status, False, None, None, None, f"suspect: {len(vanished)} files vanished at once")
+            observed[url] = FileObs(o.url, o.status, False, None, None, None,
+                                    f"{SUSPECT}{len(vanished)} files vanished at once")
     files_fetch = _start(conn, "tile_files", now)
     ok = err = 0
     for name, fmt, url in wanted:
@@ -127,7 +134,11 @@ def _run(conn, client, now, first_run, fetch_index_fn, head_many_fn) -> RunResul
             ok += 1
         else:
             err += 1
-        events += diff_file(name, fmt, prev, o)
+        file_events = diff_file(name, fmt, prev, o)
+        if accepted:
+            for e in file_events:
+                e.note = f"Not served for {MASS_VANISH_NIGHTS} checks in a row, along with {len(vanished) - 1} other files."
+        events += file_events
     if suspect:
         _finish(conn, files_fetch, now, False, f"{len(vanished)} files vanished at once")
         events.append(Event("source_unavailable", "tile_files",
@@ -142,6 +153,16 @@ def _run(conn, client, now, first_run, fetch_index_fn, head_many_fn) -> RunResul
     for e in events:
         write_event(conn, now, e)
     return RunResult(True, ok, err, len(events))
+
+
+def _held_back_before(conn, tile: str, fmt: str, url: str) -> bool:
+    """Whether this link's checks on each of the previous MASS_VANISH_NIGHTS - 1 file runs were held back as suspect."""
+    need = MASS_VANISH_NIGHTS - 1
+    rows = conn.execute(
+        "SELECT fo.url, fo.error FROM file_obs fo JOIN fetches f ON f.id = fo.fetch_id "
+        "WHERE f.source='tile_files' AND fo.tile=? AND fo.format=? ORDER BY fo.fetch_id DESC LIMIT ?",
+        (tile, fmt, need)).fetchall()
+    return len(rows) == need and all(r["url"] == url and (r["error"] or "").startswith(SUSPECT) for r in rows)
 
 
 def year_url(base_url: str, year: int) -> str:
