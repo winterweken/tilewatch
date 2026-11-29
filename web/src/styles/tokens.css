@@ -1,0 +1,134 @@
+/* notdedyet — generated from tokens.json by scripts/build-tokens.mjs. Do not edit by hand. */
+@layer tokens, components, pages;
+
+@layer tokens {
+  :root {
+    --bg: #F0EEE9;
+    --surface: #FFFFFF;
+    --well: #E7E5DF;
+    --line: #DCD9D2;
+    --strong: #858279;
+    --ink: #121212;
+    --body: #23231F;
+    --fg-2: #4A4A46;
+    --fg-3: #6A6A64;
+    --ultra: #2F2BFF;
+    --on-ultra: #FFFFFF;
+    --on-ultra-2: #E4E3FF;
+    --link: #2F2BFF;
+    --focus: #2F2BFF;
+    --night: #121212;
+    --on-night: #F0EEE9;
+    --on-night-2: #D6D5CF;
+    --on-night-3: #9A9A94;
+    --lime: #B6F23A;
+    --ramp-0: #2F2BFF;
+    --ramp-1: #00B3A4;
+    --ramp-2: #9BE22D;
+    --ramp-3: #FFC21A;
+    --ramp-4: #FF4B2B;
+    --glass-nav: rgba(255,255,255,0.62);
+    --glass-nav-edge: rgba(255,255,255,0.8);
+    --glass-dark: rgba(28,28,27,0.42);
+    --glass-text: rgba(28,28,27,0.78);
+    --glass-dark-edge: rgba(255,255,255,0.16);
+    --halftone-ink: rgba(18,18,18,0.3);
+    --halftone-ultra: rgba(47,43,255,0.3);
+    --wordmark-ghost: #DCD9D2;
+    --shadow-glass-light: inset 0 1px 0 rgba(255,255,255,0.9), 0 12px 32px rgba(18,18,18,0.12);
+    --shadow-glass-dark: inset 0 1px 0 rgba(255,255,255,0.22), 0 16px 40px rgba(0,0,0,0.35);
+    --shadow-scan: 0 0 12px 1px rgba(182,242,58,0.6);
+    color-scheme: light dark;
+    accent-color: var(--link);
+  }
+
+  [data-theme="cloud"] {
+    color-scheme: light;
+  }
+
+  [data-theme="night"] {
+    --bg: #121212;
+    --surface: #1C1C1B;
+    --well: #262624;
+    --line: #2E2E2B;
+    --strong: #76746D;
+    --ink: #F0EEE9;
+    --body: #D6D5CF;
+    --fg-2: #B9B8B1;
+    --fg-3: #9A9A94;
+    --link: #8C8AFF;
+    --focus: #8C8AFF;
+    --night: #0B0B0A;
+    --glass-nav: rgba(28,28,27,0.62);
+    --glass-nav-edge: rgba(255,255,255,0.12);
+    --halftone-ink: rgba(240,238,233,0.22);
+    --halftone-ultra: rgba(140,138,255,0.35);
+    --wordmark-ghost: #262624;
+    color-scheme: dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="cloud"]) {
+      --bg: #121212;
+      --surface: #1C1C1B;
+      --well: #262624;
+      --line: #2E2E2B;
+      --strong: #76746D;
+      --ink: #F0EEE9;
+      --body: #D6D5CF;
+      --fg-2: #B9B8B1;
+      --fg-3: #9A9A94;
+      --link: #8C8AFF;
+      --focus: #8C8AFF;
+      --night: #0B0B0A;
+      --glass-nav: rgba(28,28,27,0.62);
+      --glass-nav-edge: rgba(255,255,255,0.12);
+      --halftone-ink: rgba(240,238,233,0.22);
+      --halftone-ultra: rgba(140,138,255,0.35);
+      --wordmark-ghost: #262624;
+    }
+  }
+
+  :root {
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-7: 28px;
+    --space-10: 40px;
+    --space-14: 56px;
+    --space-18: 72px;
+    --space-24: 96px;
+    --radius-xs: 6px;
+    --radius-sm: 12px;
+    --radius-md: 16px;
+    --radius-glass: 22px;
+    --radius-tile: 24px;
+    --radius-hero: 28px;
+    --radius-pill: 999px;
+    --blur-glass: 24px;
+    --blur-bar: 10px;
+    --font-display: "Funnel Display", system-ui, sans-serif;
+    --font-sans: "Funnel Sans", system-ui, sans-serif;
+    --font-mono: "Martian Mono", ui-monospace, monospace;
+  }
+
+  .type-wordmark-hero { font-family: var(--font-display); font-size: 14.25rem; line-height: 0.82; font-weight: 800; letter-spacing: -0.065em; }
+  .type-display { font-family: var(--font-display); font-size: 4rem; line-height: 1.02; font-weight: 600; letter-spacing: -0.035em; }
+  .type-heading-1 { font-family: var(--font-display); font-size: 2.75rem; line-height: 1.04; font-weight: 600; letter-spacing: -0.035em; }
+  .type-heading-2 { font-family: var(--font-display); font-size: 2rem; line-height: 1.1; font-weight: 600; letter-spacing: -0.04em; }
+  .type-heading-3 { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.12; font-weight: 600; letter-spacing: -0.03em; }
+  .type-wordmark { font-family: var(--font-display); font-size: 1.1875rem; line-height: 1; font-weight: 800; letter-spacing: -0.04em; }
+  .type-lead { font-family: var(--font-sans); font-size: 1.375rem; line-height: 1.45; font-weight: 400; }
+  .type-body-long { font-family: var(--font-sans); font-size: 1.1875rem; line-height: 1.65; font-weight: 400; }
+  .type-body { font-family: var(--font-sans); font-size: 1rem; line-height: 1.55; font-weight: 400; }
+  .type-body-small { font-family: var(--font-sans); font-size: 0.875rem; line-height: 1.5; font-weight: 400; }
+  .type-label { font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.2; font-weight: 500; }
+  .type-row-title { font-family: var(--font-sans); font-size: 1.125rem; line-height: 1.35; font-weight: 500; }
+  .type-meta { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.4; font-weight: 400; }
+  .type-code { font-family: var(--font-mono); font-size: 0.9375rem; line-height: 1.65; font-weight: 400; }
+  .type-tag-label { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.2; font-weight: 400; }
+  .type-decorative { font-family: var(--font-mono); font-size: 0.6875rem; line-height: 1.4; font-weight: 400; }
+}

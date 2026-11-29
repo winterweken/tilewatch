@@ -1,0 +1,13 @@
+---
+/**
+ * Frosted pane. Choose by content:
+ *  nav  — light glass over Cloud content
+ *  dark — 42% Night, decoration only (no paragraph text)
+ *  text — 78% Night, anything with body copy over a scan
+ * Only place glass over something worth seeing.
+ */
+import type { HTMLTag } from 'astro/types';
+interface Props { kind?: 'nav' | 'dark' | 'text'; as?: HTMLTag; class?: string; style?: string }
+const { kind = 'text', as: Tag = 'div', class: extra = '', style } = Astro.props;
+---
+<Tag class={`ndy-glass-${kind} ${extra}`.trim()} style={style}><slot /></Tag>

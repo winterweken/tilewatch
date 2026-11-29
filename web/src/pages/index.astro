@@ -1,0 +1,15 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { loadJson } from '../lib/data';
+const summary = loadJson<{ tiles: number; folder: number; skp_by_edition: Record<string, number> }>('summary.json');
+---
+<BaseLayout>
+  <header class="tw-head">
+    <p class="tw-kicker">Tilewatch</p>
+    <h1 class="tw-title">{summary.tiles} tiles in the {summary.folder} folder</h1>
+    <p class="tw-lede">
+      SketchUp files by the edition they were cut from:{' '}
+      {Object.entries(summary.skp_by_edition).map(([ed, n]) => `${ed} ×${n}`).join(' · ')}.
+    </p>
+  </header>
+</BaseLayout>

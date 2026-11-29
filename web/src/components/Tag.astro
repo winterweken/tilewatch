@@ -1,0 +1,15 @@
+---
+/** Topic or suggestion pill, 44px tall (36px compact). */
+interface Props {
+  href?: string;
+  variant?: 'topic' | 'compact' | 'ask' | 'on-night';
+}
+const { href, variant = 'topic' } = Astro.props;
+const cls = {
+  topic: 'ndy-tag',
+  compact: 'ndy-tag ndy-tag--compact',
+  ask: 'ndy-tag ndy-tag--ask',
+  'on-night': 'ndy-tag ndy-tag--compact ndy-tag--on-night',
+}[variant];
+---
+{href ? <a class={cls} href={href}><slot /></a> : <span class={cls}><slot /></span>}

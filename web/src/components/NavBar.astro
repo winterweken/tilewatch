@@ -1,0 +1,69 @@
+---
+import Lockup from './Lockup.astro';
+import { SITE } from '../lib/site';
+
+interface Props { current?: string }
+const { current = Astro.url.pathname } = Astro.props;
+const isCurrent = (href: string) => (href === '/' ? current === '/' : current.startsWith(href));
+---
+<header class="ndy-header">
+  <nav aria-label="Primary" class="ndy-nav ndy-glass-nav">
+    <a class="ndy-nav__brand" href="/" aria-label="Tilewatch, map"><Lockup /></a>
+    <ul class="ndy-nav__links">
+      {SITE.nav.map((item) => (
+        <li>
+          <a class="ndy-pill" href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
+        </li>
+      ))}
+      <li>
+        <a class="ndy-pill" href={SITE.home}>notdedyet ↗</a>
+      </li>
+    </ul>
+    {/* The hover highlight that slides between the pills. Placed and shown by the script; without it the pills light on their own. */}
+    <span class="ndy-nav__slider" aria-hidden="true" hidden></span>
+  </nav>
+</header>
+
+<script>
+  // One ultramarine highlight slides between the section pills as the pointer or keyboard focus moves across
+  // them. It appears in place on the first pill, glides to the next, and goes when the pointer leaves the links.
+  // The pill it sits under is marked is-lit, which gives its label the highlight's text colour however it got
+  // there. The current section keeps its ink fill, so over it the highlight stays away. Reduced motion keeps the
+  // per-pill hover.
+  const nav = document.querySelector<HTMLElement>('.ndy-nav');
+  const slider = nav?.querySelector<HTMLElement>('.ndy-nav__slider');
+  const links = nav?.querySelector<HTMLElement>('.ndy-nav__links');
+  if (nav && slider && links && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let on = false;
+    const unlit = () => links.querySelector('.is-lit')?.classList.remove('is-lit');
+    const hide = () => {
+      on = false;
+      unlit();
+      slider.classList.remove('is-on');
+      delete nav.dataset.slide;
+    };
+    const show = (pill: HTMLElement) => {
+      if (pill.getAttribute('aria-current') === 'page') return hide();
+      const n = nav.getBoundingClientRect();
+      const p = pill.getBoundingClientRect();
+      slider.hidden = false;
+      slider.style.transition = on ? '' : 'none';
+      slider.style.transform = `translate(${p.left - n.left}px, ${p.top - n.top}px)`;
+      slider.style.width = `${p.width}px`;
+      slider.style.height = `${p.height}px`;
+      if (!on) void slider.offsetWidth;
+      slider.style.transition = '';
+      slider.classList.add('is-on');
+      unlit();
+      pill.classList.add('is-lit');
+      nav.dataset.slide = '';
+      on = true;
+    };
+    for (const pill of links.querySelectorAll<HTMLElement>('.ndy-pill')) {
+      pill.addEventListener('pointerenter', () => show(pill));
+      pill.addEventListener('focus', () => { if (pill.matches(':focus-visible')) show(pill); });
+    }
+    links.addEventListener('pointerleave', hide);
+    links.addEventListener('focusout', (e) => { if (!links.contains(e.relatedTarget as Node | null)) hide(); });
+  }
+</script>

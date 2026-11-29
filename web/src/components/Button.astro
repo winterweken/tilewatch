@@ -1,0 +1,13 @@
+---
+/** Pill button. Pass href for navigation (renders <a>), omit it for actions (renders <button>). */
+interface Props {
+  variant?: 'primary' | 'ink' | 'ghost';
+  href?: string;
+  type?: 'button' | 'submit';
+  disabled?: boolean;
+  class?: string;
+}
+const { variant = 'primary', href, type = 'button', disabled, class: extra = '' } = Astro.props;
+const cls = `ndy-btn ndy-btn--${variant} ${extra}`.trim();
+---
+{href ? <a class={cls} href={href}><slot /></a> : <button class={cls} type={type} disabled={disabled}><slot /></button>}

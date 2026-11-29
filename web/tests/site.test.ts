@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { eventTitle, groupByDay, staleNotice, type TwEvent } from '../src/lib/events';
+
+const ev = (kind: string, subject: string, extra: Partial<TwEvent> = {}): TwEvent => ({
+  id: 1, at: '2026-11-29T09:00:00Z', kind, subject, before: null, after: null, note: '', ...extra,
+});
+
+describe('eventTitle', () => {
+  it('names each kind in plain words', () => {
+    expect(eventTitle(ev('tracking_started', 'tilewatch'))).toBe('Tracking started');
+    expect(eventTitle(ev('source_unavailable', 'tile_index'))).toBe('City tile index unavailable');
+    expect(eventTitle(ev('source_unavailable', 'tile_files'))).toBe('City file server unavailable');
+    expect(eventTitle(ev('tile_added', '52K'))).toBe("52K: added to the City's tile index");
+    expect(eventTitle(ev('no_longer_listed', '52K'))).toBe('52K: no longer listed by the City');
+    expect(eventTitle(ev('tile_file_changed', '50G_NORTH3', { after: { format: 'skp' } }))).toBe(
+      '50G_NORTH3: SketchUp file changed');
+    expect(eventTitle(ev('file_no_longer_served', '52K', { after: { format: 'dwg' } }))).toBe(
+      '52K: AutoCAD file no longer served');
+    expect(eventTitle(ev('file_served_again', '52K', { after: { format: 'skp' } }))).toBe(
+      '52K: SketchUp file served again');
+    expect(eventTitle(ev('tile_link_moved', '52K', {
+      after: { skp_url: 'https://opendata.toronto.ca/city.planning/3d-massing/2026/SketchUp/52K.skp' },
+    }))).toBe('52K: download links moved to the 2026 folder');
+  });
+});
+
+describe('groupByDay', () => {
+  it('groups by Toronto date, newest first, keeping order', () => {
+    const groups = groupByDay([
+      ev('tile_added', 'A', { id: 3, at: '2026-11-29T15:00:00Z' }),
+      ev('tile_added', 'B', { id: 2, at: '2026-11-29T03:00:00Z' }),
+      ev('tile_added', 'C', { id: 1, at: '2026-11-28T20:00:00Z' }),
+    ]);
+    expect(groups.map((g) => g.day)).toEqual(['2026-11-29', '2026-11-28']);
+    expect(groups[1].events.map((e) => e.subject)).toEqual(['B', 'C']);
+  });
+});
+
+describe('staleNotice', () => {
+  it('says which sources are old', () => {
+    expect(staleNotice({ stale_sources: ['tile_files'] })).toBe(
+      'Some City data is more than 48 hours old: tile files. Showing the last good data.');
+  });
+  it('says nothing when everything is fresh', () => {
+    expect(staleNotice({ stale_sources: [] })).toBeNull();
+  });
+});

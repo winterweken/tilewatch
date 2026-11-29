@@ -1,0 +1,70 @@
+---
+/** Cycles system → Cloud → Night. The head script in BaseHead applies the saved choice before paint. */
+---
+<span class="ndy-theme-control">
+  <button type="button" class="ndy-theme" data-theme-toggle>theme: system</button>
+  <span class="ndy-sr" role="status" data-theme-status></span>
+</span>
+
+<script>
+  const KEY = 'ndy-theme';
+  const order = ['system', 'cloud', 'night'] as const;
+  type Choice = (typeof order)[number];
+  const isChoice = (v: string | null): v is Choice => v === 'cloud' || v === 'night';
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+  const read = (): Choice => {
+    try {
+      const saved = localStorage.getItem(KEY);
+      return isChoice(saved) ? saved : 'system';
+    } catch {
+      return 'system';
+    }
+  };
+
+  const labelFor = (c: Choice) => (c === 'system' ? `theme: system (${mq.matches ? 'dark' : 'light'})` : `theme: ${c}`);
+
+  const syncDom = (c: Choice, announce: boolean) => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (c === 'system') {
+      document.documentElement.removeAttribute('data-theme');
+      if (meta) meta.content = 'light dark';
+    } else {
+      document.documentElement.setAttribute('data-theme', c);
+      if (meta) meta.content = c === 'night' ? 'dark' : 'light';
+    }
+    const text = labelFor(c);
+    document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach((b) => (b.textContent = text));
+    if (announce) {
+      document.querySelectorAll<HTMLElement>('[data-theme-status]').forEach((el) => {
+        el.textContent = `Theme set to ${c === 'system' ? `system (${mq.matches ? 'dark' : 'light'})` : c}`;
+      });
+    }
+  };
+
+  let current: Choice = read();
+  syncDom(current, false);
+
+  document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach((b) =>
+    b.addEventListener('click', () => {
+      current = order[(order.indexOf(current) + 1) % order.length]!;
+      try {
+        if (current === 'system') localStorage.removeItem(KEY);
+        else localStorage.setItem(KEY, current);
+      } catch {}
+      syncDom(current, true);
+    }),
+  );
+
+  // Keep label accurate when the OS color scheme changes while in system mode.
+  mq.addEventListener('change', () => {
+    if (current === 'system') syncDom(current, false);
+  });
+
+  // Sync theme override across open tabs.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== KEY) return;
+    current = read();
+    syncDom(current, false);
+  });
+</script>

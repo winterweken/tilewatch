@@ -1,0 +1,44 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE } from '../lib/site';
+import { loadJson } from '../lib/data';
+const summary = loadJson<{ tiles: number; folder: number; generated_at: string }>('summary.json');
+---
+<BaseLayout title="Methods" description="How Tilewatch reads the City's tile files.">
+  <article class="ndy-prose tw-prose">
+    <p class="tw-kicker">Methods</p>
+    <h1 class="tw-title">How Tilewatch reads a tile</h1>
+    <p>
+      The City of Toronto publishes its 3D Massing context model as {summary.tiles} tiles, each a SketchUp and an
+      AutoCAD file in a folder named for a year (now {summary.folder}). The folder name is not the age of the file inside it.
+      This site came out of <a href={SITE.post}>The 2025 tile is from 2021</a>.
+    </p>
+    <h2>What is checked</h2>
+    <ul>
+      <li>The City's tile index, for each tile's name, outline and download links.</li>
+      <li>Every download link, with a <code>HEAD</code> request: the file's own date (<code>Last-Modified</code>), its size and its ETag. Nothing is downloaded.</li>
+      <li>The same tile in every older year folder the City's server still answers, so you can see which years served the same file.</li>
+    </ul>
+    <p>Checks run every morning at 4:00 Toronto time, four requests at a time.</p>
+    <h2>Reading an edition from a date</h2>
+    <p>
+      A file's <em>edition</em> is the newest City massing release published on or before the file's date plus 30 days.
+      The City's tiles are usually saved a few days after the release they were cut from. A file from before 2016 reads as "pre-2016".
+    </p>
+    <p>
+      Two files count as the same file only when their dates match to the second and their sizes match to the byte.
+      An old file is not necessarily a wrong file: whether anything changed in the buildings since is the next thing this site
+      will check, from the City's shapefiles.
+    </p>
+    <h2>When the City is down</h2>
+    <p>
+      A failed check is logged as an outage and nothing else. The site keeps showing the last good data, with a note
+      once it is more than 48 hours old. A tile that drops out of a good answer is marked "no longer listed", never "removed".
+    </p>
+    <h2>Not official</h2>
+    <p>
+      Tilewatch is not affiliated with the City of Toronto. Data: <a href={SITE.city}>3D Massing</a>, under the
+      <a href={SITE.licence}>Open Government Licence – Toronto</a>. Last updated {summary.generated_at.slice(0, 10)}.
+    </p>
+  </article>
+</BaseLayout>

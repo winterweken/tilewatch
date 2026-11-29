@@ -1,0 +1,80 @@
+---
+import { Font } from 'astro:assets';
+import '../styles/tokens.css';
+import '../styles/components.css';
+import '../styles/global.css';
+import '../styles/tilewatch.css';
+import { SITE } from '../lib/site';
+
+export interface Props {
+  title?: string;
+  description?: string;
+  /** Social card image, root-relative or absolute. */
+  image?: string;
+  type?: 'website' | 'article';
+  publishedTime?: Date;
+  modifiedTime?: Date;
+  noindex?: boolean;
+  jsonLd?: Record<string, unknown>;
+}
+const {
+  title,
+  description = SITE.description,
+  image = '/favicon.svg',
+  type = 'website',
+  publishedTime,
+  modifiedTime,
+  noindex = false,
+  jsonLd,
+} = Astro.props;
+const fullTitle = title ? `${title} · ${SITE.title}` : `${SITE.title}: real dates for Toronto's massing tiles`;
+const site = Astro.site ?? SITE.url;
+const canonical = new URL(Astro.url.pathname, site).href;
+const imageUrl = new URL(image, site).href;
+// Escape "<" so a title like "<Taste>" can't close the script element.
+const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : undefined;
+---
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="text-scale" content="scale" />
+<meta name="color-scheme" content="light dark" />
+<script is:inline>
+  // Apply a saved theme before first paint so there's no flash.
+  try {
+    const t = localStorage.getItem('ndy-theme');
+    if (t === 'cloud' || t === 'night') {
+      document.documentElement.setAttribute('data-theme', t);
+      const m = document.querySelector('meta[name="color-scheme"]');
+      if (m) m.setAttribute('content', t === 'night' ? 'dark' : 'light');
+    }
+  } catch (e) {}
+</script>
+<title>{fullTitle}</title>
+<meta name="description" content={description} />
+{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />
+<meta name="theme-color" content="#F0EEE9" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)" />
+
+<meta property="og:site_name" content={SITE.title} />
+<meta property="og:type" content={type} />
+<meta property="og:title" content={title ?? SITE.title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonical} />
+<meta property="og:image" content={imageUrl} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:locale" content={SITE.locale} />
+{publishedTime && <meta property="article:published_time" content={publishedTime.toISOString()} />}
+{modifiedTime && <meta property="article:modified_time" content={modifiedTime.toISOString()} />}
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title ?? SITE.title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={imageUrl} />
+{jsonLdHtml && <script type="application/ld+json" is:inline set:html={jsonLdHtml} />}
+
+<!-- Self-hosted fonts. Preload only what every page shows first: the nav wordmark and body text. -->
+<Font cssVariable="--font-funnel-display" preload={[{ weight: 800 }]} />
+<Font cssVariable="--font-funnel-sans" preload={[{ weight: 400, style: 'normal' }]} />
+<Font cssVariable="--font-martian-mono" />

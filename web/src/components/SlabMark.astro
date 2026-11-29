@@ -1,0 +1,22 @@
+---
+/** The stacked-slab mark: podium, shaft and crown at 32 / 55 / 100% of one ink. */
+interface Props {
+  size?: number;
+  /** link = ultramarine on Cloud, lifted on Night. cloud/white for dark and ultramarine grounds, lime for live only. */
+  tone?: 'link' | 'ink' | 'cloud' | 'white' | 'lime';
+  label?: string;
+}
+const { size = 26, tone = 'link', label } = Astro.props;
+const color = { link: 'var(--link)', ink: 'var(--ink)', cloud: 'var(--on-night)', white: 'var(--on-ultra)', lime: 'var(--lime)' }[tone];
+---
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 40 40"
+  style={`color:${color};flex:none`}
+  {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' })}
+>
+  <rect x="0.5" y="30" width="39" height="9.5" rx="3.2" fill="currentColor" fill-opacity=".32" />
+  <rect x="6.3" y="8.6" width="19.4" height="26.4" rx="3.2" fill="currentColor" fill-opacity=".55" />
+  <rect x="10.3" y="2.2" width="9.7" height="10.9" rx="2.6" fill="currentColor" />
+</svg>

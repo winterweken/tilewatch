@@ -1,0 +1,22 @@
+---
+import ThemeToggle from './ThemeToggle.astro';
+import { SITE } from '../lib/site';
+interface Props { compact?: boolean }
+const { compact = false } = Astro.props;
+---
+<footer class:list={['ndy-footer', 'tw-footer', { 'ndy-footer--spaced': !compact, 'tw-footer--compact': compact }]}>
+  <p class="tw-footer__notice">
+    Unofficial. Not affiliated with the City of Toronto. Contains information licensed under the{' '}
+    <a href={SITE.licence}>Open Government Licence – Toronto</a>, from the City's{' '}
+    <a href={SITE.city}>3D Massing</a> dataset.
+  </p>
+  <div class="ndy-footer__bar">
+    <span>From{' '}<a href={SITE.post}>The 2025 tile is from 2021</a> · {SITE.author}</span>
+    <div class="ndy-footer__links">
+      <a href="/rss.xml">rss</a>
+      <a href={SITE.home}>notdedyet</a>
+      <ThemeToggle />
+    </div>
+  </div>
+  {!compact && <p class="ndy-footer__ghost" aria-hidden="true">tilewatch</p>}
+</footer>

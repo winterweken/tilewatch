@@ -1,0 +1,64 @@
+/** Wording and grouping for the changelog, the RSS feed and tile panels. */
+export interface TwEvent {
+  id: number;
+  at: string;
+  kind: string;
+  subject: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  note: string;
+}
+
+const FORMAT: Record<string, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
+const SOURCE: Record<string, string> = { tile_index: 'City tile index', tile_files: 'City file server' };
+const SOURCE_SHORT: Record<string, string> = { tile_index: 'tile index', tile_files: 'tile files' };
+
+const fmt = (e: TwEvent) => FORMAT[String((e.after ?? e.before ?? {}).format ?? '')] ?? 'Tile';
+
+export function eventTitle(e: TwEvent): string {
+  switch (e.kind) {
+    case 'tracking_started':
+      return 'Tracking started';
+    case 'source_unavailable':
+      return `${SOURCE[e.subject] ?? e.subject} unavailable`;
+    case 'tile_added':
+      return `${e.subject}: added to the City's tile index`;
+    case 'no_longer_listed':
+      return `${e.subject}: no longer listed by the City`;
+    case 'tile_link_moved': {
+      const year = /\/3d-massing\/(\d{4})\//.exec(String(e.after?.skp_url ?? e.after?.dwg_url ?? ''))?.[1];
+      return year ? `${e.subject}: download links moved to the ${year} folder` : `${e.subject}: download links moved`;
+    }
+    case 'tile_file_changed':
+      return `${e.subject}: ${fmt(e)} file changed`;
+    case 'file_no_longer_served':
+      return `${e.subject}: ${fmt(e)} file no longer served`;
+    case 'file_served_again':
+      return `${e.subject}: ${fmt(e)} file served again`;
+    default:
+      return `${e.subject}: ${e.kind}`;
+  }
+}
+
+/** The Toronto calendar date of an ISO instant, as YYYY-MM-DD. */
+export function torontoDay(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date(iso));
+}
+
+export function groupByDay(events: TwEvent[]): { day: string; events: TwEvent[] }[] {
+  const groups: { day: string; events: TwEvent[] }[] = [];
+  for (const e of events) {
+    const day = torontoDay(e.at);
+    const last = groups.at(-1);
+    if (last && last.day === day) last.events.push(e);
+    else groups.push({ day, events: [e] });
+  }
+  return groups;
+}
+
+export function staleNotice(status: { stale_sources: string[] }): string | null {
+  if (!status.stale_sources.length) return null;
+  const names = status.stale_sources.map((s) => SOURCE_SHORT[s] ?? s).join(', ');
+  return `Some City data is more than 48 hours old: ${names}. Showing the last good data.`;
+}

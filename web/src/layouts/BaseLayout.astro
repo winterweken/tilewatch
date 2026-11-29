@@ -1,0 +1,38 @@
+---
+import BaseHead, { type Props as HeadProps } from '../components/BaseHead.astro';
+import NavBar from '../components/NavBar.astro';
+import Footer from '../components/Footer.astro';
+import SourceNotice from '../components/SourceNotice.astro';
+import { SITE } from '../lib/site';
+
+type Props = HeadProps & { fullBleed?: boolean };
+const { fullBleed = false, ...head } = Astro.props;
+---
+<!doctype html>
+<html lang={SITE.locale}>
+  <head>
+    <BaseHead {...head} />
+    <slot name="head" />
+  </head>
+  <body class:list={['ndy', { 'tw-full': fullBleed }]}>
+    <a class="ndy-skip" href="#main">Skip to content</a>
+    {fullBleed ? (
+      <>
+        <div class="tw-full__nav"><NavBar /></div>
+        <main id="main" tabindex="-1" class="tw-full__main"><slot /></main>
+        <Footer compact />
+      </>
+    ) : (
+      <>
+        <div class="ndy-container">
+          <NavBar />
+          <main id="main" tabindex="-1" class="tw-page">
+            <SourceNotice />
+            <slot />
+          </main>
+        </div>
+        <Footer />
+      </>
+    )}
+  </body>
+</html>

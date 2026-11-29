@@ -1,0 +1,63 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Tag from '../components/Tag.astro';
+import { loadJson } from '../lib/data';
+import { eventTitle, groupByDay, type TwEvent } from '../lib/events';
+
+const events = loadJson<TwEvent[]>('events.json');
+const groups = groupByDay(events);
+const kinds = [...new Set(events.map((e) => e.kind))];
+const dayLabel = (d: string) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString('en-CA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+---
+<BaseLayout title="Changes" description="Every change Tilewatch has seen in the City's 3D Massing tiles.">
+  <header class="tw-head">
+    <p class="tw-kicker">Changelog</p>
+    <h1 class="tw-title">What changed, and when</h1>
+    <p class="tw-lede">Checked every morning at 4:00 Toronto time. A City outage is logged as an outage, never as a removal. <a href="/rss.xml">RSS feed</a>.</p>
+  </header>
+  {kinds.length > 1 && (
+    <div class="tw-filters" role="group" aria-label="Show only">
+      <button type="button" class="ndy-tag ndy-tag--compact" data-kind="" aria-pressed="true">All</button>
+      {kinds.map((k) => <button type="button" class="ndy-tag ndy-tag--compact" data-kind={k} aria-pressed="false">{k.replaceAll('_', ' ')}</button>)}
+    </div>
+  )}
+  <ol class="tw-days">
+    {groups.map((g) => (
+      <li class="tw-day">
+        <h2 class="tw-day__label">{dayLabel(g.day)}</h2>
+        <ul class="tw-events">
+          {g.events.map((e) => (
+            <li class="tw-event" id={`event-${e.id}`} data-kind={e.kind}>
+              <span class="tw-event__title">
+                {e.subject !== 'tilewatch' && !e.subject.startsWith('tile_') ? (
+                  <a href={`/?tile=${encodeURIComponent(e.subject)}`}>{eventTitle(e)}</a>
+                ) : eventTitle(e)}
+              </span>
+              {e.note && <span class="tw-event__note">{e.note}</span>}
+              <time class="tw-event__time" datetime={e.at}>{e.at.slice(11, 16)} UTC</time>
+            </li>
+          ))}
+        </ul>
+      </li>
+    ))}
+  </ol>
+  {events.length === 0 && <p>No changes yet.</p>}
+  <Tag href="/" variant="compact">Back to the map</Tag>
+</BaseLayout>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.tw-filters [data-kind]');
+  buttons.forEach((b) =>
+    b.addEventListener('click', () => {
+      const kind = b.dataset.kind;
+      buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      document.querySelectorAll<HTMLElement>('.tw-event').forEach((li) => {
+        li.hidden = Boolean(kind) && li.dataset.kind !== kind;
+      });
+      document.querySelectorAll<HTMLElement>('.tw-day').forEach((day) => {
+        day.hidden = !day.querySelector('.tw-event:not([hidden])');
+      });
+    }),
+  );
+</script>
