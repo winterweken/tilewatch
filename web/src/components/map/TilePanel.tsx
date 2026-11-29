@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
-import { day, megabytes, panelRows, type TileDetail } from './panel';
+import { day, historyLine, megabytes, panelRows, type TileDetail } from './panel';
 
 interface Props { name: string; detail: TileDetail | null; onClose: () => void }
 
@@ -27,10 +27,7 @@ export default function TilePanel({ name, detail, onClose }: Props) {
                 <div><dt>Size</dt><dd>{r.file.size != null ? megabytes(r.file.size) : '—'}</dd></div>
               </dl>
               {r.file.history.length > 0 && (
-                <p className="tw-pane__text">
-                  Same file in: {r.file.served_in.length ? r.file.served_in.join(', ') : 'no other year folder'}.
-                  {' '}Year folders checked: {r.file.history.map((h) => h.folder_year).join(', ')}.
-                </p>
+                <p className="tw-pane__text">{historyLine(r.file)}</p>
               )}
               {r.file.present && <a className="tw-link" href={r.file.url} rel="noopener">Download from the City ({r.format})</a>}
             </section>

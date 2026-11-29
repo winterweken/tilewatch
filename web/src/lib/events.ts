@@ -62,3 +62,18 @@ export function staleNotice(status: { stale_sources: string[] }): string | null 
   const names = status.stale_sources.map((s) => SOURCE_SHORT[s] ?? s).join(', ');
   return `Some City data is more than 48 hours old: ${names}. Showing the last good data.`;
 }
+
+export interface Status {
+  stale_sources: string[];
+  sources: Record<string, { last_success: string | null; last_attempt: string | null }>;
+}
+
+const STALE_MS = 48 * 3600 * 1000;
+
+/** Sources whose last success is missing or over 48 h before `now`. Run in the browser too, so a site whose nightly
+ *  build has stopped still says its data is old. */
+export function staleSources(status: Status, now: Date = new Date()): string[] {
+  return Object.entries(status.sources)
+    .filter(([, s]) => !s.last_success || now.getTime() - new Date(s.last_success).getTime() > STALE_MS)
+    .map(([name]) => name);
+}

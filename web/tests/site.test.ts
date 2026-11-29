@@ -45,3 +45,19 @@ describe('staleNotice', () => {
     expect(staleNotice({ stale_sources: [] })).toBeNull();
   });
 });
+
+import { staleSources } from '../src/lib/events';
+
+describe('staleSources (checked in the browser, so a stopped build still warns)', () => {
+  const status = {
+    stale_sources: [],
+    sources: {
+      tile_index: { last_success: '2026-11-29T09:00:00Z', last_attempt: '2026-11-29T09:00:00Z' },
+      tile_files: { last_success: null, last_attempt: '2026-11-29T09:00:00Z' },
+    },
+  };
+  it('flags sources whose last success is over 48 hours before now', () => {
+    expect(staleSources(status, new Date('2026-11-30T09:00:00Z'))).toEqual(['tile_files']);
+    expect(staleSources(status, new Date('2026-12-01T10:00:00Z'))).toEqual(['tile_index', 'tile_files']);
+  });
+});

@@ -55,3 +55,13 @@ describe('tile panel', () => {
     expect(rowLine(dwg)).toMatch(/^Folder 2025 · file 19 Nov 2020 · 2020 edition · /);
   });
 });
+
+import { historyLine } from '../src/components/map/panel';
+
+describe('historyLine', () => {
+  const tile = JSON.parse(readFileSync(new URL('../fixtures/data/tiles/50G_NORTH3.json', import.meta.url), 'utf8'));
+  it('says which year folders have a file, not which were checked', () => {
+    expect(historyLine(tile.skp)).toBe(
+      'Same file in: 2021, 2022, 2023, 2025. Year folders with a file: 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2025.');
+  });
+});

@@ -3,4 +3,19 @@ import { loadJson } from '../lib/data';
 import { staleNotice } from '../lib/events';
 const notice = staleNotice(loadJson<{ stale_sources: string[] }>('status.json'));
 ---
-{notice && <p class="tw-notice" role="status">{notice}</p>}
+<p class="tw-notice" role="status" data-stale-notice hidden={!notice}>{notice}</p>
+
+<script>
+  // Re-check in the browser so a site whose nightly build has stopped still says its data is old.
+  import { staleNotice, staleSources, type Status } from '../lib/events';
+  const el = document.querySelector<HTMLElement>('[data-stale-notice]');
+  fetch('/data/status.json', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((s: Status | null) => {
+      if (!el || !s) return;
+      const text = staleNotice({ stale_sources: staleSources(s) });
+      el.textContent = text ?? '';
+      el.hidden = !text;
+    })
+    .catch(() => {});
+</script>

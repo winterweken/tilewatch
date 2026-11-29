@@ -10,6 +10,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour } from './colours';
 import { legendItems } from './legend';
 import TilePanel from './TilePanel';
+import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
 
 type Format = 'skp' | 'dwg';
@@ -57,6 +58,15 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const [detail, setDetail] = useState<TileDetail | null>(null);
   const [query, setQuery] = useState('');
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [liveNotice, setLiveNotice] = useState<string | null>(notice);
+
+  // Re-check freshness in the browser: if the nightly build stops, the build-time notice would never appear.
+  useEffect(() => {
+    fetch('/data/status.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s: Status | null) => { if (s) setLiveNotice(staleNotice({ stale_sources: staleSources(s) })); })
+      .catch(() => {});
+  }, []);
 
   const byEdition = format === 'skp' ? summary.skp_by_edition : summary.dwg_by_edition;
   const legend = useMemo(() => legendItems(byEdition), [byEdition]);
@@ -173,7 +183,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         <p className="tw-pane__text">
           {(sk['2021'] ?? 0)} of their SketchUp files were cut from the 2021 release. The folder name is not the file's age.
         </p>
-        {notice && <p className="tw-pane__notice" role="status">{notice}</p>}
+        {liveNotice && <p className="tw-pane__notice" role="status">{liveNotice}</p>}
         <form className="tw-search" onSubmit={onSearch} role="search">
           <label className="ndy-sr" htmlFor="tile-search">Find a tile</label>
           <input id="tile-search" list="tile-names" placeholder="Find a tile, e.g. 50G_NORTH3" value={query}

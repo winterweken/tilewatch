@@ -34,3 +34,8 @@ export function rowLine(r: PanelRow): string {
   if (f.served_in.length) parts.push(`same file in ${f.served_in.join(', ')}`);
   return parts.join(' · ');
 }
+
+export function historyLine(f: FileDetail): string {
+  const same = f.served_in.length ? f.served_in.join(', ') : 'no other year folder';
+  return `Same file in: ${same}. Year folders with a file: ${f.history.map((h) => h.folder_year).join(', ')}.`;
+}
