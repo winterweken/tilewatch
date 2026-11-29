@@ -24,7 +24,9 @@ if [[ ! -d "$WORK/node_modules" || "$(cat "$WORK/.lock-sum" 2>/dev/null)" != "$L
   echo "$LOCK_SUM" > "$WORK/.lock-sum"
 fi
 
-# 3. Build into a fresh folder and hand its name to publish.sh.
+# 3. Build into a fresh folder and hand its name to publish.sh. Earlier builds here were either moved out by
+#    publish.sh or never published, so they are cleared first.
+find "$BUILDS" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 npm --prefix "$WORK" run build -- --outDir "$BUILDS/$ID"
 echo "$ID" > "$STATE/pending-build"
 

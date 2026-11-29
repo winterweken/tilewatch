@@ -6,7 +6,12 @@ set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 APP=/opt/tilewatch
+# Git as root never runs repository hooks or an fsmonitor.
+git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
+if [[ -e "$APP" && "$(stat -c %U "$APP")" != root ]]; then
+  echo "$APP is not root-owned: move it aside and deploy again from a fresh clone" >&2; exit 1
+fi
 if [[ ! -d "$APP/.git" ]]; then
   [[ $# -eq 1 ]] || { echo "first deploy: deploy.sh <git-url>" >&2; exit 1; }
   git clone "$1" "$APP"

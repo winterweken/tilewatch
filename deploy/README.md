@@ -9,12 +9,14 @@ switches a symlink. Caddy serves it with automatic HTTPS.
 | `/var/lib/tilewatch/` | the service's state: virtualenv, site working copy, database |
 | `/var/lib/tilewatch/tilewatch.db` | the history: the one thing to back up off the box |
 | `/var/lib/tilewatch/backups/` | nightly copies, newest 14 |
-| `/srv/tilewatch/builds/<id>` | the newest 5 site builds; each is made root-owned when published |
+| `/srv/tilewatch/builds/` | where the service builds the next site (its only writable place under /srv) |
+| `/srv/tilewatch/live/<id>` | root-owned copies of the newest 5 published builds |
 | `/srv/tilewatch/current` | symlink to the live build, switched only by `publish.sh` (root) |
 | `/srv/tilewatch/static/basemap.pmtiles` | the Toronto basemap (root-owned) |
 
 The nightly service runs `run-nightly.sh` as `tilewatch` (it can write only `/var/lib/tilewatch` and new builds), then
-`publish.sh` as root, which checks the build, removes any symlinks, makes it root-owned and switches `current`.
+`publish.sh` as root. That stops any leftover service processes, moves the build into a root-only staging folder, checks
+it, copies it without symlinks into `live/<id>` and switches `current`. Caddy only ever serves root-owned files.
 
 ## First time
 
