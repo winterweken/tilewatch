@@ -1,15 +1,14 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import TileMap from '../components/map/TileMap';
 import { loadJson } from '../lib/data';
-const summary = loadJson<{ tiles: number; folder: number; skp_by_edition: Record<string, number> }>('summary.json');
+import { staleNotice } from '../lib/events';
+
+const summary = loadJson<{ tiles: number; folder: number; skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number> }>('summary.json');
+const notice = staleNotice(loadJson<{ stale_sources: string[] }>('status.json'));
+const basemapUrl = import.meta.env.PUBLIC_BASEMAP_URL ?? '/basemap.pmtiles';
 ---
-<BaseLayout>
-  <header class="tw-head">
-    <p class="tw-kicker">Tilewatch</p>
-    <h1 class="tw-title">{summary.tiles} tiles in the {summary.folder} folder</h1>
-    <p class="tw-lede">
-      SketchUp files by the edition they were cut from:{' '}
-      {Object.entries(summary.skp_by_edition).map(([ed, n]) => `${ed} ×${n}`).join(' · ')}.
-    </p>
-  </header>
+<BaseLayout fullBleed description="Every City of Toronto 3D Massing tile, coloured by the real date of the file inside it.">
+  <TileMap client:only="react" summary={summary} basemapUrl={basemapUrl || null} notice={notice} />
+  <noscript><p class="tw-page">The map needs JavaScript. The <a href="/changes/">changelog</a> and <a href="/methods/">methods</a> work without it.</p></noscript>
 </BaseLayout>

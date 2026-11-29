@@ -1,0 +1,36 @@
+/** What the tile panel says about each file. */
+import type { TwEvent } from '../../lib/events';
+
+export interface FileDetail {
+  url: string;
+  present: boolean;
+  last_modified: string | null;
+  size: number | null;
+  edition: string | null;
+  served_in: number[];
+  history: { folder_year: number; last_modified: string | null; size: number | null; same_as_current: boolean }[];
+}
+export interface TileDetail { name: string; folder: number | null; skp: FileDetail; dwg: FileDetail; events: TwEvent[] }
+export interface PanelRow { format: 'SketchUp' | 'AutoCAD'; folder: number | null; file: FileDetail }
+
+export const day = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+export const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+export function panelRows(t: TileDetail): PanelRow[] {
+  return [
+    { format: 'SketchUp', folder: t.folder, file: t.skp },
+    { format: 'AutoCAD', folder: t.folder, file: t.dwg },
+  ];
+}
+
+export function rowLine(r: PanelRow): string {
+  const f = r.file;
+  if (!f.present) return `Folder ${r.folder ?? '?'} · file not served`;
+  const parts = [`Folder ${r.folder ?? '?'}`, f.last_modified ? `file ${day(f.last_modified)}` : 'file has no date'];
+  if (f.edition) parts.push(f.edition === 'pre-2016' ? 'before 2016' : `${f.edition} edition`);
+  if (f.size != null) parts.push(megabytes(f.size));
+  if (f.served_in.length) parts.push(`same file in ${f.served_in.join(', ')}`);
+  return parts.join(' · ');
+}

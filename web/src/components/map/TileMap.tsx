@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  LngLatBounds, Map as MlMap, NavigationControl, addProtocol, setWorkerUrl,
+  type ExpressionSpecification, type LngLatBoundsLike,
+} from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { Protocol } from 'pmtiles';
+import { layers, namedFlavor } from '@protomaps/basemaps';
+import { editionColour, readTokens, resolveColour } from './colours';
+import { legendItems } from './legend';
+import TilePanel from './TilePanel';
+import type { TileDetail } from './panel';
+
+type Format = 'skp' | 'dwg';
+interface Summary { tiles: number; folder: number; skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number> }
+interface Props { summary: Summary; basemapUrl: string | null; notice: string | null }
+
+const TORONTO: LngLatBoundsLike = [[-79.64, 43.58], [-79.11, 43.86]];
+const FORMAT_LABEL: Record<Format, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
+
+let protocolAdded = false;
+
+function boundsOf(geometry: GeoJSON.Geometry): LngLatBoundsLike {
+  const b = new LngLatBounds();
+  const walk = (c: unknown): void => {
+    if (Array.isArray(c) && typeof c[0] === 'number') b.extend(c as [number, number]);
+    else if (Array.isArray(c)) c.forEach(walk);
+  };
+  walk((geometry as GeoJSON.Polygon).coordinates);
+  return b;
+}
+
+/** Nested file facts flattened into top-level properties: MapLibre expressions cannot read nested objects. */
+function flatten(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
+  return {
+    ...fc,
+    features: fc.features.map((f) => {
+      const p = f.properties as { name: string; skp: { edition: string | null }; dwg: { edition: string | null } };
+      return { ...f, id: undefined, properties: { name: p.name, skp_edition: p.skp.edition ?? 'unknown', dwg_edition: p.dwg.edition ?? 'unknown' } };
+    }),
+  };
+}
+
+function colourExpr(field: string, editions: string[], tokens: Record<string, string>): ExpressionSpecification {
+  const pairs = editions.flatMap((e) => [e, resolveColour(editionColour(e), tokens)]);
+  return ['match', ['get', field], ...pairs, resolveColour('var(--strong)', tokens)] as ExpressionSpecification;
+}
+
+export default function TileMap({ summary, basemapUrl, notice }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MlMap | null>(null);
+  const tilesRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const [format, setFormat] = useState<Format>('skp');
+  const [names, setNames] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [detail, setDetail] = useState<TileDetail | null>(null);
+  const [query, setQuery] = useState('');
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const byEdition = format === 'skp' ? summary.skp_by_edition : summary.dwg_by_edition;
+  const legend = useMemo(() => legendItems(byEdition), [byEdition]);
+  const editions = useMemo(
+    () => [...new Set([...Object.keys(summary.skp_by_edition), ...Object.keys(summary.dwg_by_edition)])],
+    [summary],
+  );
+
+  const select = useCallback((name: string | null, fly = false) => {
+    setSelected(name);
+    const url = new URL(window.location.href);
+    if (name) url.searchParams.set('tile', name);
+    else url.searchParams.delete('tile');
+    window.history.replaceState(null, '', url);
+    const map = mapRef.current;
+    if (map?.getLayer('tile-selected')) map.setFilter('tile-selected', ['==', ['get', 'name'], name ?? '']);
+    if (name && fly && map && tilesRef.current) {
+      const f = tilesRef.current.features.find((x) => x.properties?.name === name);
+      if (f) map.fitBounds(boundsOf(f.geometry), { padding: 80, maxZoom: 15, duration: 600 });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selected) { setDetail(null); return; }
+    let stale = false;
+    fetch(`/data/tiles/${encodeURIComponent(selected)}.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!stale) setDetail(d); })
+      .catch(() => { if (!stale) setDetail(null); });
+    return () => { stale = true; };
+  }, [selected]);
+
+  useEffect(() => {
+    if (!box.current) return;
+    if (!protocolAdded) {
+      setWorkerUrl(workerUrl);
+      addProtocol('pmtiles', new Protocol().tile);
+      protocolAdded = true;
+    }
+    const tokens = readTokens();
+    const base = basemapUrl
+      ? layers('basemap', namedFlavor('black'), { lang: 'en' }).filter((l) => l.type !== 'symbol')
+      : [];
+    const map = new MlMap({
+      container: box.current,
+      bounds: TORONTO,
+      attributionControl: { compact: true },
+      style: {
+        version: 8,
+        sources: basemapUrl
+          ? { basemap: { type: 'vector', url: `pmtiles://${new URL(basemapUrl, window.location.href).href}`,
+              attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>' } }
+          : {},
+        layers: [{ id: 'ground', type: 'background', paint: { 'background-color': tokens.night } }, ...base.filter((l) => l.id !== 'background')],
+      },
+    });
+    mapRef.current = map;
+    // The container can settle its size after the map starts (fonts, layout); without this the first frame never paints.
+    const resize = new ResizeObserver(() => map.resize());
+    resize.observe(box.current);
+    map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+
+    map.once('style.load', async () => {
+      const fc = flatten(await (await fetch('/data/tiles.geojson')).json());
+      tilesRef.current = fc;
+      setNames(fc.features.map((f) => String(f.properties?.name)).sort());
+      map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
+      map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
+        paint: { 'fill-color': colourExpr('skp_edition', editions, tokens),
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } });
+      map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
+        paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } });
+      map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
+        paint: { 'line-color': tokens.lime, 'line-width': 2.5 } });
+      const fromUrl = new URL(window.location.href).searchParams.get('tile');
+      if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, true);
+    });
+    map.on('click', 'tile-fill', (e) => {
+      const name = e.features?.[0]?.properties?.name;
+      if (name) select(String(name));
+    });
+    map.on('mouseenter', 'tile-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'tile-fill', () => { map.getCanvas().style.cursor = ''; });
+    return () => { resize.disconnect(); map.remove(); mapRef.current = null; };
+  }, [basemapUrl, editions, select]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.getLayer('tile-fill')) return;
+    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(`${format}_edition`, editions, readTokens()));
+  }, [format, editions]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') select(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [select]);
+
+  const onSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = query.trim().toUpperCase();
+    const hit = names.find((n) => n.toUpperCase() === q) ?? names.find((n) => n.toUpperCase().startsWith(q));
+    if (q && hit) { setSearchError(null); select(hit, true); }
+    else setSearchError(q ? `No tile called ${query.trim()}` : null);
+  };
+
+  const sk = summary.skp_by_edition;
+  return (
+    <div className="tw-map">
+      <div ref={box} className="tw-map__canvas" role="region" aria-label="Map of the City's 3D Massing tiles" />
+      <section className="tw-pane tw-pane--head ndy-glass-text" aria-label="Summary">
+        <p className="tw-pane__kicker">City of Toronto · 3D Massing tiles</p>
+        <h1 className="tw-pane__title">{summary.tiles} tiles in the “{summary.folder}” folder</h1>
+        <p className="tw-pane__text">
+          {(sk['2021'] ?? 0)} of their SketchUp files were cut from the 2021 release. The folder name is not the file's age.
+        </p>
+        {notice && <p className="tw-pane__notice" role="status">{notice}</p>}
+        <form className="tw-search" onSubmit={onSearch} role="search">
+          <label className="ndy-sr" htmlFor="tile-search">Find a tile</label>
+          <input id="tile-search" list="tile-names" placeholder="Find a tile, e.g. 50G_NORTH3" value={query}
+            onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+          <datalist id="tile-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          <button type="submit" className="ndy-btn ndy-btn--primary">Go</button>
+        </form>
+        {searchError && <p className="tw-pane__error" role="alert">{searchError}</p>}
+      </section>
+      <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend">
+        <div className="tw-seg" role="group" aria-label="Colour tiles by">
+          {(['skp', 'dwg'] as Format[]).map((f) => (
+            <button key={f} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={format === f}
+              onClick={() => setFormat(f)}>{FORMAT_LABEL[f]}</button>
+          ))}
+        </div>
+        <p className="tw-pane__kicker">{FORMAT_LABEL[format]} file cut from</p>
+        <ul className="tw-legend">
+          {legend.map((i) => (
+            <li key={i.edition}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
+              <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
+          ))}
+        </ul>
+      </section>
+      {selected && <TilePanel name={selected} detail={detail} onClose={() => select(null)} />}
+    </div>
+  );
+}
