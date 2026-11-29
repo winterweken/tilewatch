@@ -124,3 +124,53 @@ def _run(conn, client, now, first_run, fetch_index_fn, head_many_fn) -> RunResul
     for e in events:
         write_event(conn, now, e)
     return RunResult(True, ok, err, len(events))
+
+
+def year_url(base_url: str, year: int) -> str:
+    """The same tile file in another year's folder."""
+    head, _, tail = base_url.partition("/3d-massing/")
+    return f"{head}/3d-massing/{year}/{tail.split('/', 1)[1]}"
+
+
+def backfill(conn: sqlite3.Connection, client, now: datetime, years: range | None = None,
+             head_many_fn: Callable = head_many) -> int:
+    """HEAD every tile in every year folder once, so 'served in' history exists from day one. No events."""
+    tiles = latest_index(conn)
+    if tiles is None:
+        raise RuntimeError("no tile index yet: run `tilewatch run` first")
+    years = years if years is not None else range(2016, now.year + 2)
+    wanted = [(t.name, fmt, year_url(t.skp_url if fmt == "skp" else t.dwg_url, y))
+              for t in tiles.values() for fmt in FORMATS for y in years]
+    observed = head_many_fn(client, [u for _, _, u in wanted])
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        fetch = _start(conn, "backfill", now)
+        for name, fmt, url in wanted:
+            store_obs(conn, fetch, name, fmt, observed[url])
+        _finish(conn, fetch, now, True)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return len(wanted)
+
+
+def served_in(conn: sqlite3.Connection, tile: str, fmt: str) -> list[dict]:
+    """Each year folder that serves this tile's file, newest observation per year, oldest year first."""
+    current = last_good_obs(conn, tile, fmt)
+    rows = conn.execute(
+        "SELECT fo.folder_year, fo.last_modified, fo.size, fo.present FROM file_obs fo "
+        "JOIN fetches f ON f.id = fo.fetch_id "
+        "WHERE fo.tile=? AND fo.format=? AND fo.error IS NULL AND fo.folder_year IS NOT NULL "
+        "AND f.source IN ('backfill', 'tile_files') ORDER BY fo.fetch_id", (tile, fmt)).fetchall()
+    latest = {r["folder_year"]: r for r in rows}
+    out = []
+    for year in sorted(latest):
+        r = latest[year]
+        if not r["present"]:
+            continue
+        same = (current is not None and current.present and current.last_modified is not None
+                and r["size"] == current.size and r["last_modified"] == iso(current.last_modified))
+        out.append({"folder_year": year, "last_modified": r["last_modified"], "size": r["size"],
+                    "same_as_current": bool(same)})
+    return out
