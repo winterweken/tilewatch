@@ -1,25 +1,23 @@
 #!/usr/bin/env bash
 # Install or update Tilewatch from git. Run as root: deploy.sh [git-url]  (the URL is needed the first time).
+# The checkout stays root-owned and read-only to the tilewatch user, so nothing installed from it below
+# (unit files, Caddyfile) can have been changed by the service.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 APP=/opt/tilewatch
-as_tw() { sudo -u tilewatch env HOME=/var/lib/tilewatch UV_CACHE_DIR=/var/lib/tilewatch/.cache/uv \
-  npm_config_cache=/var/lib/tilewatch/.cache/npm "$@"; }
 
 if [[ ! -d "$APP/.git" ]]; then
   [[ $# -eq 1 ]] || { echo "first deploy: deploy.sh <git-url>" >&2; exit 1; }
-  as_tw git clone "$1" "$APP"
+  git clone "$1" "$APP"
 else
-  as_tw git -C "$APP" pull --ff-only
+  git -C "$APP" pull --ff-only
 fi
+chown -R root:root "$APP"
+chmod -R u=rwX,go=rX "$APP"
 
-cd "$APP"
-as_tw uv sync --frozen --no-dev
-as_tw npm --prefix web ci
-
-install -m 644 deploy/tilewatch.service deploy/tilewatch.timer /etc/systemd/system/
-install -m 644 deploy/Caddyfile /etc/caddy/Caddyfile
+install -m 644 "$APP/deploy/tilewatch.service" "$APP/deploy/tilewatch.timer" /etc/systemd/system/
+install -m 644 "$APP/deploy/Caddyfile" /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl reload caddy
 systemctl daemon-reload

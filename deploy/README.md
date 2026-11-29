@@ -5,12 +5,16 @@ switches a symlink. Caddy serves it with automatic HTTPS.
 
 | Path | What |
 |---|---|
-| `/opt/tilewatch` | this repo (owned by `tilewatch`) |
+| `/opt/tilewatch` | this repo, root-owned and read-only to the service |
+| `/var/lib/tilewatch/` | the service's state: virtualenv, site working copy, database |
 | `/var/lib/tilewatch/tilewatch.db` | the history: the one thing to back up off the box |
 | `/var/lib/tilewatch/backups/` | nightly copies, newest 14 |
-| `/srv/tilewatch/builds/<id>` | the newest 5 site builds |
-| `/srv/tilewatch/current` | symlink to the live build |
-| `/srv/tilewatch/static/basemap.pmtiles` | the Toronto basemap |
+| `/srv/tilewatch/builds/<id>` | the newest 5 site builds; each is made root-owned when published |
+| `/srv/tilewatch/current` | symlink to the live build, switched only by `publish.sh` (root) |
+| `/srv/tilewatch/static/basemap.pmtiles` | the Toronto basemap (root-owned) |
+
+The nightly service runs `run-nightly.sh` as `tilewatch` (it can write only `/var/lib/tilewatch` and new builds), then
+`publish.sh` as root, which checks the build, removes any symlinks, makes it root-owned and switches `current`.
 
 ## First time
 
@@ -19,13 +23,14 @@ switches a symlink. Caddy serves it with automatic HTTPS.
 2. **Server**: copy `deploy/setup-server.sh` over and run `sudo bash setup-server.sh`. It stops if anything already
    listens on 80/443.
 3. **Code**: `sudo bash deploy.sh <git-url>` (a deploy key if the repo is private). It installs the units and the
-   Caddyfile, and enables the 04:00 timer.
-4. **Basemap**: install the `pmtiles` CLI as the script says, then `sudo -u tilewatch /opt/tilewatch/deploy/fetch-basemap.sh`.
-5. **History, then the first run**:
+   Caddyfile from the root-owned checkout, and enables the 04:00 timer.
+4. **Basemap**: install the `pmtiles` CLI as the script says, then `sudo /opt/tilewatch/deploy/fetch-basemap.sh`.
+5. **First run, then the history, then a rebuild**:
    ```bash
-   sudo -u tilewatch -H bash -c 'cd /opt/tilewatch && uv run --frozen --no-dev tilewatch run --home /var/lib/tilewatch --out web/public/data'
-   sudo -u tilewatch -H bash -c 'cd /opt/tilewatch && uv run --frozen --no-dev tilewatch backfill --home /var/lib/tilewatch'
    sudo systemctl start tilewatch.service && journalctl -u tilewatch -n 20
+   sudo -u tilewatch env HOME=/var/lib/tilewatch UV_PROJECT_ENVIRONMENT=/var/lib/tilewatch/venv \
+     uv run --project /opt/tilewatch --frozen --no-dev tilewatch backfill --home /var/lib/tilewatch
+   sudo systemctl start tilewatch.service
    ```
 6. Open https://tilewatch.notdedyet.com.
 
