@@ -21,7 +21,8 @@ fi
 chown -R root:root "$APP"
 chmod -R u=rwX,go=rX "$APP"
 
-install -m 644 "$APP/deploy/tilewatch.service" "$APP/deploy/tilewatch.timer" /etc/systemd/system/
+install -m 644 "$APP/deploy/tilewatch.service" "$APP/deploy/tilewatch-publish.service" \
+  "$APP/deploy/tilewatch.timer" /etc/systemd/system/
 install -m 644 "$APP/deploy/Caddyfile" /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl reload caddy

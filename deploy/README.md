@@ -14,9 +14,11 @@ switches a symlink. Caddy serves it with automatic HTTPS.
 | `/srv/tilewatch/current` | symlink to the live build, switched only by `publish.sh` (root) |
 | `/srv/tilewatch/static/basemap.pmtiles` | the Toronto basemap (root-owned) |
 
-The nightly service runs `run-nightly.sh` as `tilewatch` (it can write only `/var/lib/tilewatch` and new builds), then
-`publish.sh` as root. That stops any leftover service processes, moves the build into a root-only staging folder, checks
-it, copies it without symlinks into `live/<id>` and switches `current`. Caddy only ever serves root-owned files.
+The nightly `tilewatch.service` runs `run-nightly.sh` as `tilewatch` (it can write only `/var/lib/tilewatch` and
+`/srv/tilewatch/builds`). When it succeeds and systemd has stopped all its processes, `tilewatch-publish.service`
+runs `publish.sh` as root: it moves the build out of the service's reach, has the unprivileged `twpublish` user copy
+it without symlinks, takes the copy over as root into `live/<id>` and switches `current`. Caddy only ever serves
+root-owned files.
 
 ## First time
 

@@ -2,6 +2,8 @@
 Description=Tilewatch: check the City's tile files, rebuild the site
 Wants=network-online.target
 After=network-online.target
+# Publishing runs as its own root unit once this one has stopped and systemd has killed its whole cgroup.
+OnSuccess=tilewatch-publish.service
 
 [Service]
 Type=oneshot
@@ -10,9 +12,8 @@ Group=tilewatch
 Environment=HOME=/var/lib/tilewatch
 Environment=UV_CACHE_DIR=/var/lib/tilewatch/.cache/uv
 Environment=npm_config_cache=/var/lib/tilewatch/.cache/npm
-# Both scripts live in the root-owned checkout; the "+" runs publish.sh as root.
 ExecStart=/opt/tilewatch/deploy/run-nightly.sh
-ExecStartPost=+/opt/tilewatch/deploy/publish.sh
+KillMode=control-group
 Nice=10
 TimeoutStartSec=3600
 NoNewPrivileges=yes

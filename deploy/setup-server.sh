@@ -45,8 +45,13 @@ fi
 # 6. The service user and its folders. Code (/opt/tilewatch, made by deploy.sh), /srv/tilewatch itself and the
 #    basemap folder are root's; the service may write only its state and new builds.
 id tilewatch >/dev/null 2>&1 || useradd --system --home-dir /var/lib/tilewatch --shell /usr/sbin/nologin tilewatch
-install -d -o root -g root -m 755 /srv/tilewatch /srv/tilewatch/static /srv/tilewatch/live
-install -d -o root -g root -m 700 /srv/tilewatch/staging
+id twpublish >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twpublish
+# Neither may schedule jobs that outlive the service.
+for f in /etc/cron.deny /etc/at.deny; do
+  for u in tilewatch twpublish; do grep -qx "$u" "$f" 2>/dev/null || echo "$u" >> "$f"; done
+done
+install -d -o root -g root -m 755 /srv/tilewatch /srv/tilewatch/static /srv/tilewatch/live /srv/tilewatch/incoming
+install -d -o root -g root -m 711 /srv/tilewatch/staging
 install -d -o tilewatch -g tilewatch -m 755 /var/lib/tilewatch /srv/tilewatch/builds
 
 # 7. Firewall: web and SSH. Close 22 to the public only after Tailscale is set up (deploy/README.md).

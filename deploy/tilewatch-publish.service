@@ -1,0 +1,7 @@
+[Unit]
+Description=Tilewatch: check the new build and make it live (root)
+# Started by tilewatch.service's OnSuccess=, after that service and all its processes have stopped.
+
+[Service]
+Type=oneshot
+ExecStart=/opt/tilewatch/deploy/publish.sh
