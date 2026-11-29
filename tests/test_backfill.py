@@ -69,4 +69,6 @@ def test_files_without_dates_are_never_the_same():
 
     run_observe(c, None, NOW, fetch_index_fn=lambda cl: [tile("52K")], head_many_fn=undated)
     backfill(c, None, NOW, years=range(2021, 2023), head_many_fn=undated)
-    assert [r["same_as_current"] for r in served_in(c, "52K", "skp")] == [False, False]
+    rows = served_in(c, "52K", "skp")
+    assert [r["folder_year"] for r in rows] == [2021, 2022, 2025]
+    assert not any(r["same_as_current"] for r in rows)
