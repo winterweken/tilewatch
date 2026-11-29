@@ -53,6 +53,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const mapRef = useRef<MlMap | null>(null);
   const tilesRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const [format, setFormat] = useState<Format>('skp');
+  // The layer is added asynchronously; it must start with whatever format is chosen by then, not always SketchUp.
+  const formatRef = useRef<Format>('skp');
+  formatRef.current = format;
   const [names, setNames] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<TileDetail | null>(null);
@@ -135,7 +138,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
       map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
-        paint: { 'fill-color': colourExpr('skp_edition', editions, tokens),
+        paint: { 'fill-color': colourExpr(`${formatRef.current}_edition`, editions, tokens),
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } });
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
         paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } });
