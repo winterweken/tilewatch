@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# One-time server setup for Tilewatch on Debian 13. Run as root. Safe to run again.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
+grep -q 'VERSION_CODENAME=trixie' /etc/os-release || echo "warning: written for Debian 13 (trixie)" >&2
+
+# 1. Nothing else may own the web ports.
+if ss -ltnpH '( sport = :80 or sport = :443 )' | grep -v caddy | grep -q .; then
+  echo "something other than Caddy listens on 80/443:" >&2
+  ss -ltnp '( sport = :80 or sport = :443 )' >&2
+  exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -yq curl git sqlite3 ufw unattended-upgrades python3 ca-certificates gnupg \
+  debian-keyring debian-archive-keyring apt-transport-https
+
+# 2. Caddy from its official repository.
+if ! command -v caddy >/dev/null; then
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+    | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
+  apt-get update -q && apt-get install -yq caddy
+fi
+
+# 3. Node 22 (Debian 13 ships 20; Astro 7 needs 22.12+), from NodeSource.
+if ! node --version 2>/dev/null | grep -q '^v2[2-9]'; then
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  apt-get install -yq nodejs
+fi
+
+# 4. uv, system-wide.
+if ! command -v uv >/dev/null; then
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+fi
+
+# 5. 2 GB swap as a safety net on a 4 GB box.
+if ! swapon --show=NAME --noheadings | grep -q .; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# 6. The service user and its folders.
+id tilewatch >/dev/null 2>&1 || useradd --system --home-dir /var/lib/tilewatch --shell /usr/sbin/nologin tilewatch
+install -d -o tilewatch -g tilewatch /opt/tilewatch /var/lib/tilewatch /srv/tilewatch /srv/tilewatch/builds /srv/tilewatch/static
+
+# 7. Firewall: web and SSH. Close 22 to the public only after Tailscale is set up (deploy/README.md).
+ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
+
+# 8. Security updates on their own.
+echo 'APT::Periodic::Update-Package-Lists "1"; APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
+
+# 9. Keys only for SSH, but only once a key is in place for root or the sudo user.
+KEYS=/root/.ssh/authorized_keys
+[[ -n "${SUDO_USER:-}" ]] && KEYS="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.ssh/authorized_keys"
+if [[ -s "$KEYS" ]]; then
+  echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/10-keys-only.conf
+  systemctl reload ssh
+else
+  echo "no SSH key found in $KEYS: password login left on" >&2
+fi
+
+echo "setup done: caddy $(caddy version | cut -d' ' -f1), node $(node --version), uv $(uv --version | cut -d' ' -f2)"

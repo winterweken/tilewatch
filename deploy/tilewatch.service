@@ -1,0 +1,15 @@
+[Unit]
+Description=Tilewatch: check the City's tile files, rebuild the site
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tilewatch
+Group=tilewatch
+Environment=HOME=/var/lib/tilewatch
+Environment=UV_CACHE_DIR=/var/lib/tilewatch/.cache/uv
+Environment=npm_config_cache=/var/lib/tilewatch/.cache/npm
+ExecStart=/opt/tilewatch/deploy/run-nightly.sh
+Nice=10
+TimeoutStartSec=3600

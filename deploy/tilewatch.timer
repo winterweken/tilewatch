@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Tilewatch every morning at 04:00 Toronto time
+
+[Timer]
+OnCalendar=*-*-* 04:00 America/Toronto
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
