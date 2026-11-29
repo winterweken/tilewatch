@@ -1,0 +1,33 @@
+"""Fixed addresses and settings. Values come from the design (docs/superpowers/specs)."""
+from dataclasses import dataclass
+from pathlib import Path
+
+USER_AGENT = "tilewatch/1.0"
+INDEX_URL = (
+    "https://services6.arcgis.com/MTZInRnED7jgMJ39/arcgis/rest/services/"
+    "3D_Massing_Context_Tile/FeatureServer/0"
+)
+FILE_BASE = "https://opendata.toronto.ca/city.planning/3d-massing"
+
+HEAD_WORKERS = 4
+HEAD_ATTEMPTS = 3
+HEAD_BACKOFF_S = (1.0, 2.0, 4.0)
+TIMEOUT_S = 20.0
+STALE_AFTER_HOURS = 48
+
+
+@dataclass(frozen=True)
+class Paths:
+    home: Path
+
+    @property
+    def db(self) -> Path:
+        return self.home / "tilewatch.db"
+
+    @property
+    def raw(self) -> Path:
+        return self.home / "raw"
+
+    @property
+    def lock(self) -> Path:
+        return self.home / "tilewatch.lock"
