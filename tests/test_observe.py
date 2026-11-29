@@ -1,0 +1,99 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from conftest import obs, tile
+from tilewatch import db
+from tilewatch.observe import run_observe
+from tilewatch.sources import SourceUnavailable
+
+NOW = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
+
+
+def index_of(*tiles):
+    return lambda client: list(tiles)
+
+
+def heads(overrides=None):
+    overrides = overrides or {}
+
+    def fn(client, urls):
+        return {u: overrides.get(u, obs(u)) for u in urls}
+
+    return fn
+
+
+def events(conn):
+    return [(r["kind"], r["subject"]) for r in conn.execute("SELECT kind, subject FROM events ORDER BY id")]
+
+
+@pytest.fixture
+def conn():
+    return db.connect(":memory:")
+
+
+def test_first_run_is_silent_baseline(conn):
+    r = run_observe(conn, None, NOW, fetch_index_fn=index_of(tile("52K"), tile("53K")), head_many_fn=heads())
+    assert events(conn) == [("tracking_started", "tilewatch")]
+    assert r.index_ok and r.files_ok == 4 and r.files_error == 0
+    assert conn.execute("SELECT COUNT(*) FROM file_obs").fetchone()[0] == 4
+    assert conn.execute("SELECT folder_year FROM file_obs LIMIT 1").fetchone()[0] == 2025
+
+
+def test_second_run_detects_change(conn):
+    t = tile("52K")
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(t), head_many_fn=heads())
+    changed = {t.skp_url: obs(t.skp_url, when=NOW)}
+    run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(t), head_many_fn=heads(changed))
+    assert events(conn)[-1] == ("tile_file_changed", "52K")
+
+
+def test_index_outage_writes_one_event_and_keeps_last_good(conn):
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(tile("52K")), head_many_fn=heads())
+
+    def down(client):
+        raise SourceUnavailable("tile index: HTTP 503")
+
+    called = []
+    r = run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=down,
+                    head_many_fn=lambda c, u: called.append(u) or {})
+    assert not r.index_ok
+    assert events(conn)[-1] == ("source_unavailable", "tile_index")
+    assert called == []
+    assert conn.execute("SELECT COUNT(*) FROM tiles").fetchone()[0] == 1
+
+
+def test_all_heads_failing_is_one_source_unavailable(conn):
+    t = tile("52K")
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(t), head_many_fn=heads())
+    failing = {u: obs(u, present=False, error="500", status=500) for u in (t.skp_url, t.dwg_url)}
+    r = run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(t), head_many_fn=heads(failing))
+    assert r.files_error == 2
+    assert events(conn)[-1] == ("source_unavailable", "tile_files")
+    assert [k for k, _ in events(conn)].count("file_no_longer_served") == 0
+
+
+def test_missing_tile_after_success_is_no_longer_listed(conn):
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(tile("52K"), tile("53K")), head_many_fn=heads())
+    run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(tile("52K")), head_many_fn=heads())
+    assert ("no_longer_listed", "53K") in events(conn)
+
+
+def test_event_payload_is_json(conn):
+    t = tile("52K")
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(t), head_many_fn=heads())
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(t), head_many_fn=heads({t.skp_url: obs(t.skp_url, size=9)}))
+    row = conn.execute("SELECT at, before, after FROM events WHERE kind='tile_file_changed'").fetchone()
+    assert row["at"] == "2026-11-29T09:00:00Z"
+    assert json.loads(row["before"])["size"] == 100 and json.loads(row["after"])["size"] == 9
+
+
+def test_crash_mid_run_rolls_back(conn):
+    def boom(client, urls):
+        raise RuntimeError("killed")
+
+    with pytest.raises(RuntimeError):
+        run_observe(conn, None, NOW, fetch_index_fn=index_of(tile("52K")), head_many_fn=boom)
+    for table in ("fetches", "tiles", "file_obs", "events"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
