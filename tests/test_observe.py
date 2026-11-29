@@ -97,3 +97,25 @@ def test_crash_mid_run_rolls_back(conn):
         run_observe(conn, None, NOW, fetch_index_fn=index_of(tile("52K")), head_many_fn=boom)
     for table in ("fetches", "tiles", "file_obs", "events"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_mass_disappearance_is_an_outage_not_removals(conn):
+    tiles = [tile(f"T{i}") for i in range(20)]
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(*tiles), head_many_fn=heads())
+    everything_redirects = {u: obs(u, present=False, status=302) for t in tiles for u in (t.skp_url, t.dwg_url)}
+    run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(*tiles),
+                head_many_fn=heads(everything_redirects))
+    kinds = [k for k, _ in events(conn)]
+    assert kinds.count("file_no_longer_served") == 0
+    assert kinds[-1] == "source_unavailable"
+    # The day after, files are back: no "served again" flood either, since the suspect run is not a baseline.
+    run_observe(conn, None, NOW + timedelta(days=2), fetch_index_fn=index_of(*tiles), head_many_fn=heads())
+    assert [k for k, _ in events(conn)].count("file_served_again") == 0
+
+
+def test_a_few_files_disappearing_are_real_events(conn):
+    tiles = [tile(f"T{i}") for i in range(20)]
+    run_observe(conn, None, NOW, fetch_index_fn=index_of(*tiles), head_many_fn=heads())
+    gone = {tiles[0].skp_url: obs(tiles[0].skp_url, present=False, status=404)}
+    run_observe(conn, None, NOW + timedelta(days=1), fetch_index_fn=index_of(*tiles), head_many_fn=heads(gone))
+    assert ("file_no_longer_served", "T0") in events(conn)

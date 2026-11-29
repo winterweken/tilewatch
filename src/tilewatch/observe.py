@@ -12,6 +12,9 @@ from tilewatch.sources.tile_files import FileObs, head_many
 from tilewatch.sources.tile_index import TileRecord, fetch_index
 
 FORMATS = ("skp", "dwg")
+# More than this many current files flipping from served to absent in one run reads as an outage.
+MASS_VANISH_MIN = 10
+MASS_VANISH_SHARE = 0.10
 
 
 @dataclass
@@ -103,18 +106,33 @@ def _run(conn, client, now, first_run, fetch_index_fn, head_many_fn) -> RunResul
 
     wanted = [(t.name, fmt, t.skp_url if fmt == "skp" else t.dwg_url) for t in tiles for fmt in FORMATS]
     observed = head_many_fn(client, [url for _, _, url in wanted])
+    previous = {(name, fmt): (None if first_run else last_good_obs(conn, name, fmt)) for name, fmt, _ in wanted}
+    vanished = [url for name, fmt, url in wanted
+                if previous[(name, fmt)] is not None and previous[(name, fmt)].present
+                and not observed[url].present and observed[url].error is None]
+    suspect = len(vanished) > max(MASS_VANISH_MIN, MASS_VANISH_SHARE * len(wanted))
+    if suspect:
+        # The server answering "not here" for a large share at once is an outage or a move, not hundreds of removals.
+        # Recorded as errors, so neither these events nor tomorrow's "served again" are produced.
+        for url in vanished:
+            o = observed[url]
+            observed[url] = FileObs(o.url, o.status, False, None, None, None, f"suspect: {len(vanished)} files vanished at once")
     files_fetch = _start(conn, "tile_files", now)
     ok = err = 0
     for name, fmt, url in wanted:
         o = observed[url]
-        prev = None if first_run else last_good_obs(conn, name, fmt)
+        prev = previous[(name, fmt)]
         store_obs(conn, files_fetch, name, fmt, o)
         if o.error is None:
             ok += 1
         else:
             err += 1
         events += diff_file(name, fmt, prev, o)
-    if ok == 0 and err:
+    if suspect:
+        _finish(conn, files_fetch, now, False, f"{len(vanished)} files vanished at once")
+        events.append(Event("source_unavailable", "tile_files",
+                            note=f"{len(vanished)} files stopped being served at once; treated as an outage."))
+    elif ok == 0 and err:
         _finish(conn, files_fetch, now, False, f"all {err} requests failed")
         events.append(Event("source_unavailable", "tile_files", note=f"All {err} file requests failed."))
     else:
