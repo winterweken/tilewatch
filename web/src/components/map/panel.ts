@@ -3,6 +3,8 @@ import type { TwEvent } from '../../lib/events';
 
 export interface FileDetail {
   url: string;
+  /** False when the tile's current link has not been checked successfully yet (e.g. it just moved). */
+  checked?: boolean;
   present: boolean;
   last_modified: string | null;
   size: number | null;
@@ -27,6 +29,7 @@ export function panelRows(t: TileDetail): PanelRow[] {
 
 export function rowLine(r: PanelRow): string {
   const f = r.file;
+  if (f.checked === false) return `Folder ${r.folder ?? '?'} · not checked yet`;
   if (!f.present) return `Folder ${r.folder ?? '?'} · file not served`;
   const parts = [`Folder ${r.folder ?? '?'}`, f.last_modified ? `file ${day(f.last_modified)}` : 'file has no date'];
   if (f.edition) parts.push(f.edition === 'pre-2016' ? 'before 2016' : `${f.edition} edition`);
@@ -38,4 +41,11 @@ export function rowLine(r: PanelRow): string {
 export function historyLine(f: FileDetail): string {
   const same = f.served_in.length ? f.served_in.join(', ') : 'no other year folder';
   return `Same file in: ${same}. Year folders with a file: ${f.history.map((h) => h.folder_year).join(', ')}.`;
+}
+
+/** The panel's 'File date' value. */
+export function fileDateLabel(f: FileDetail): string {
+  if (f.checked === false) return 'not checked yet';
+  if (f.last_modified) return day(f.last_modified);
+  return f.present ? 'no date' : 'not served';
 }

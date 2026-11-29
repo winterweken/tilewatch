@@ -65,3 +65,18 @@ describe('historyLine', () => {
       'Same file in: 2021, 2022, 2023, 2025. Year folders with a file: 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2025.');
   });
 });
+
+import { fileDateLabel } from '../src/components/map/panel';
+
+describe('a link not checked yet', () => {
+  const unchecked = { url: 'https://x/2026/SketchUp/A.skp', checked: false, present: false, last_modified: null, size: null,
+    edition: null, served_in: [], history: [] };
+  it('says so instead of "not served"', () => {
+    expect(rowLine({ format: 'SketchUp', folder: 2026, file: unchecked })).toBe('Folder 2026 · not checked yet');
+    expect(fileDateLabel(unchecked)).toBe('not checked yet');
+  });
+  it('keeps the old wording for checked files', () => {
+    expect(fileDateLabel({ ...unchecked, checked: true })).toBe('not served');
+    expect(fileDateLabel({ ...unchecked, checked: true, present: true })).toBe('no date');
+  });
+});

@@ -173,9 +173,14 @@ def backfill(conn: sqlite3.Connection, client, now: datetime, years: range | Non
     return len(wanted)
 
 
-def served_in(conn: sqlite3.Connection, tile: str, fmt: str) -> list[dict]:
-    """Each year folder that serves this tile's file, newest observation per year, oldest year first."""
-    current = last_good_obs(conn, tile, fmt)
+_LOOKUP = object()
+
+
+def served_in(conn: sqlite3.Connection, tile: str, fmt: str, current: FileObs | None = _LOOKUP) -> list[dict]:
+    """Each year folder that serves this tile's file, newest observation per year, oldest year first.
+    `current` is the file to compare against (default: the last good check of the tile's link); None compares nothing."""
+    if current is _LOOKUP:
+        current = last_good_obs(conn, tile, fmt)
     rows = conn.execute(
         "SELECT fo.folder_year, fo.last_modified, fo.size, fo.present FROM file_obs fo "
         "JOIN fetches f ON f.id = fo.fetch_id "

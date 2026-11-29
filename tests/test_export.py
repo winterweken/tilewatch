@@ -104,3 +104,27 @@ def test_export_before_any_index(tmp_path):
 def test_writes_are_atomic(conn, tmp_path):
     export(conn, tmp_path, NOW)
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_moved_link_not_described_by_the_old_files_check(conn, tmp_path):
+    # The City repoints a tile to a 2026 folder and the new link's check fails: the old 2025 file's date, edition and
+    # 'served' must not be shown against the new link.
+    def timeouts(client, urls):
+        return {u: obs(u, present=False, status=None, error="ConnectTimeout") for u in urls}
+
+    later = NOW + timedelta(days=1)
+    run_observe(conn, None, later, fetch_index_fn=lambda cl: [tile("50G_NORTH3", 2026), tile("52K")],
+                head_many_fn=timeouts)
+    export(conn, tmp_path, later)
+    skp = read(tmp_path / "tiles/50G_NORTH3.json")["skp"]
+    assert skp["url"].endswith("/2026/SketchUp/50G_NORTH3.skp")
+    assert skp["checked"] is False
+    assert skp["present"] is False
+    assert skp["last_modified"] is None and skp["edition"] is None and skp["size"] is None
+    assert skp["served_in"] == []
+    assert all(not h["same_as_current"] for h in skp["history"])
+
+
+def test_checked_link_is_marked_checked(conn, tmp_path):
+    export(conn, tmp_path, NOW)
+    assert read(tmp_path / "tiles/50G_NORTH3.json")["skp"]["checked"] is True

@@ -31,9 +31,12 @@ def _event(r: sqlite3.Row) -> dict:
 
 def _file_view(conn, tile: str, fmt: str, url: str) -> tuple[dict, list[dict]]:
     o = last_good_obs(conn, tile, fmt)
-    history = served_in(conn, tile, fmt)
+    if o is not None and o.url != url:
+        o = None  # the last good check was of an older link: it says nothing about the file at this one
+    history = served_in(conn, tile, fmt, current=o)
     view = {
         "url": url,
+        "checked": o is not None,
         "present": bool(o and o.present),
         "last_modified": iso(o.last_modified) if o else None,
         "size": o.size if o else None,

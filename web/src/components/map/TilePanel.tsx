@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
-import { day, historyLine, megabytes, panelRows, type TileDetail } from './panel';
+import { day, fileDateLabel, historyLine, megabytes, panelRows, type TileDetail } from './panel';
 
 interface Props { name: string; detail: TileDetail | null; onClose: () => void }
 
@@ -22,7 +22,7 @@ export default function TilePanel({ name, detail, onClose }: Props) {
               <h3 className="tw-pane__kicker">{r.format}</h3>
               <dl className="tw-facts">
                 <div><dt>Folder says</dt><dd>{r.folder ?? '—'}</dd></div>
-                <div><dt>File date</dt><dd>{r.file.last_modified ? day(r.file.last_modified) : r.file.present ? 'no date' : 'not served'}</dd></div>
+                <div><dt>File date</dt><dd>{fileDateLabel(r.file)}</dd></div>
                 <div><dt>Cut from</dt><dd>{r.file.edition ? (r.file.edition === 'pre-2016' ? 'before 2016' : `${r.file.edition} release`) : '—'}</dd></div>
                 <div><dt>Size</dt><dd>{r.file.size != null ? megabytes(r.file.size) : '—'}</dd></div>
               </dl>
