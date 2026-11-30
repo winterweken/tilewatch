@@ -17,7 +17,7 @@ uv run --project "$APP" --frozen --no-dev tilewatch run --home "$STATE" --out "$
 # 2. A writable copy of the site source; dependencies reinstalled only when the lockfile changes.
 mkdir -p "$WORK"
 rsync -a --delete --exclude node_modules --exclude public/data --exclude dist --exclude .astro \
-  --exclude public/basemap.pmtiles "$APP/web/" "$WORK/"
+  --exclude public/basemap.pmtiles --exclude .lock-sum "$APP/web/" "$WORK/"
 LOCK_SUM=$(sha256sum "$WORK/package-lock.json" | cut -d' ' -f1)
 if [[ ! -d "$WORK/node_modules" || "$(cat "$WORK/.lock-sum" 2>/dev/null)" != "$LOCK_SUM" ]]; then
   npm --prefix "$WORK" ci --no-audit --no-fund
