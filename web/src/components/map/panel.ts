@@ -13,6 +13,11 @@ export interface FileDetail {
   history: { folder_year: number; last_modified: string | null; size: number | null; same_as_current: boolean }[];
 }
 export interface TileDetail { name: string; folder: number | null; skp: FileDetail; dwg: FileDetail; events: TwEvent[] }
+/** The fetched facts, only while they are the selected tile's: a slower earlier request must never fill a new tile's panel. */
+export function detailFor(name: string, detail: TileDetail | null): TileDetail | null {
+  return detail && detail.name === name ? detail : null;
+}
+
 export interface PanelRow { format: 'SketchUp' | 'AutoCAD'; folder: number | null; file: FileDetail }
 
 export const day = (iso: string) =>

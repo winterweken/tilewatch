@@ -93,7 +93,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!selected) { setDetail(null); return; }
+    setDetail(null);
+    if (!selected) return;
     let stale = false;
     fetch(`/data/tiles/${encodeURIComponent(selected)}.json`)
       .then((r) => (r.ok ? r.json() : null))

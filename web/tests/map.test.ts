@@ -80,3 +80,17 @@ describe('a link not checked yet', () => {
     expect(fileDateLabel({ ...unchecked, checked: true, present: true })).toBe('no date');
   });
 });
+
+import { detailFor } from '../src/components/map/panel';
+
+describe('switching tiles', () => {
+  const first = { name: '52K', folder: 2025, events: [] } as unknown as Parameters<typeof detailFor>[1];
+
+  it('does not show the previous tile’s facts under the new name', () => {
+    expect(detailFor('53K', first)).toBeNull();
+  });
+
+  it('shows the facts once they belong to the selected tile', () => {
+    expect(detailFor('52K', first)).toBe(first);
+  });
+});
