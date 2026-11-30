@@ -1,0 +1,8 @@
+{
+  "name": "tilewatch-astro-wasi",
+  "private": true,
+  "description": "WebAssembly build of Astro's compiler, for CPUs its native x86-64 binary cannot run on. Keep the version equal to @astrojs/compiler-binding in web/package-lock.json.",
+  "dependencies": {
+    "@astrojs/compiler-binding-wasm32-wasi": "0.5.3"
+  }
+}
