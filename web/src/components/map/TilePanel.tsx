@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
-import { day, fileDateLabel, historyLine, megabytes, panelRows, type TileDetail } from './panel';
+import { day, detailFor, fileDateLabel, historyLine, megabytes, panelRows, type TileDetail } from './panel';
 
 interface Props { name: string; detail: TileDetail | null; onClose: () => void }
 
-export default function TilePanel({ name, detail, onClose }: Props) {
+export default function TilePanel({ name, detail: fetched, onClose }: Props) {
+  const detail = detailFor(name, fetched);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => { close.current?.focus(); }, [name]);
   return (
