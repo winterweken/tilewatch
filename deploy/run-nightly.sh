@@ -55,8 +55,12 @@ fi
 
 # 3. Build into a fresh folder and hand its name to publish.sh. Earlier builds here were either moved out by
 #    publish.sh or never published, so they are cleared first.
+#    Astro moves finished assets with rename(), and inside the service /srv/tilewatch/builds is its own mount, so it
+#    builds next to its cache in $WORK and the result is moved (a copy across mounts) afterwards.
 find "$BUILDS" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-npm --prefix "$WORK" run build -- --outDir "$BUILDS/$ID"
+rm -rf -- "$WORK/dist"
+npm --prefix "$WORK" run build -- --outDir "$WORK/dist"
+mv -T -- "$WORK/dist" "$BUILDS/$ID"
 echo "$ID" > "$STATE/pending-build"
 
 # 4. Nightly copy of the history database, keep fourteen.
