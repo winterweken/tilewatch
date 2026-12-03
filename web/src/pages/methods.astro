@@ -173,8 +173,8 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
     </p>
     <h3>Height from a permit</h3>
     <p>
-      A height stated in a permit's description comes first, then one from an application. For a new building whose
-      description gives neither metres nor storeys, the height is the permit's floor area divided by the block's area,
+      A height stated in a permit's description comes first, then one from an application. For a new building when no
+      permit or application gives metres or storeys, the height is the permit's floor area divided by the block's area,
       rounded up to whole storeys of 3.2 m, and the popup says "from N m² floor area over the block". The floor area is one
       permit's, never added up across permits, since shoring and partial permits repeat the building's area. Additions
       never use it: an addition's area over the whole lot would give a meaningless height.

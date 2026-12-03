@@ -88,14 +88,24 @@ NEW_BUILDING = "New Building"
 
 
 def permit_height(permits: "list[Permit]", ground_m2: float) -> tuple[float, str, str] | None:
-    """(metres, label, permit number): a stated height or storeys from the newest permit giving one; else the largest
-    new-building permit's floor area (one permit's, never a sum; never an addition's); else None."""
+    """(metres, label, permit number): a stated height or storeys, else the floor-area estimate; else None."""
+    return permit_stated_height(permits) or permit_floor_area_height(permits, ground_m2)
+
+
+def permit_stated_height(permits: "list[Permit]") -> tuple[float, str, str] | None:
+    """A stated height or storeys from the newest permit giving one; else None."""
     for p in sorted(permits, key=lambda p: (p.issued is not None, p.issued, p.number), reverse=True):
         h = parse(p.height_text)
         if h.kind == "stated":
             return h.metres, f"stated: {h.metres:g} m", p.number
         if h.kind == "storeys":
             return h.metres, f"from {h.storeys} storeys × {STOREY_M:g} m", p.number
+    return None
+
+
+def permit_floor_area_height(permits: "list[Permit]", ground_m2: float) -> tuple[float, str, str] | None:
+    """The largest new-building permit's floor area over the block (one permit's, never a sum; never an
+    addition's); else None."""
     new = [p for p in permits if p.work == NEW_BUILDING and p.floor_area > 0]
     if not new:
         return None

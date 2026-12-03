@@ -83,9 +83,8 @@ def _newest_first(apps: list[Application]) -> list[Application]:
     return sorted(apps, key=lambda a: (a.submit_date or date.min, a.rsn), reverse=True)
 
 
-def _height(apps: list[Application], groups: list[str]) -> tuple[float, str, str]:
-    """From the newest application stating one. C of A applications never set a height (a site of only those is
-    3.2 m, not stated)."""
+def _height(apps: list[Application], groups: list[str]) -> tuple[float, str, str] | None:
+    """From the newest application stating one; else None. C of A applications never set a height."""
     candidates = [a for a, g in zip(apps, groups, strict=True) if g != status.COFA]
     for a in _newest_first(candidates):
         h = height.parse(a.description)
@@ -93,7 +92,7 @@ def _height(apps: list[Application], groups: list[str]) -> tuple[float, str, str
             return h.metres, f"stated: {h.metres:g} m", a.number
         if h.kind == "storeys":
             return h.metres, f"from {h.storeys} storeys × {height.STOREY_M:g} m", a.number
-    return height.DEFAULT.metres, "not stated", ""
+    return None
 
 
 def _summary(a: Application) -> dict:
@@ -241,7 +240,9 @@ def sites_from(conn, lots: Lots, ap: AddressPoints | None, today: date) -> Sites
         if tile == OUTSIDE:
             result.outside_grid += 1
         ground = float(block.area / sites._scale(shapely.centroid(block).y) ** 2)
-        h = height.permit_height(ps, ground) or _height(apps, app_groups)
+        # Stated heights (permits, then applications) come before the floor-area estimate, then the default.
+        h = (height.permit_stated_height(ps) or _height(apps, app_groups)
+             or height.permit_floor_area_height(ps, ground) or (height.DEFAULT.metres, "not stated", ""))
         newest = _newest_first(apps)
         # The cross-reference counts from the newest application's submission; a permit-only site from its newest
         # permit's issue date.

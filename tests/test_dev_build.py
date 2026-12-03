@@ -500,6 +500,13 @@ def test_floor_area_height_over_the_block(conn):
     assert s.height == 3.2 * math.ceil(12_000 / ground) == 32.0
 
 
+def test_application_storeys_come_before_permit_floor_area(conn):
+    store(conn, app(1, text="a 40-storey tower"))
+    store_permit(conn, permit("P1", area=12_000.0))
+    s = sites_from(conn, LOTS, AP, TODAY).sites[0]
+    assert (s.height, s.height_src, s.height_from) == (128.0, "from 40 storeys × 3.2 m", app(1).number)
+
+
 def test_permits_without_address_points_are_not_placed(conn):
     store(conn, app(1))
     store_permit(conn, permit("P1"))
