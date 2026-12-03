@@ -219,17 +219,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       popupRef.current?.remove();
       popupRef.current = null;
       const info = massingRef.current;
-      if (info && massingOnRef.current && map.getLayer('massing')) {
+      if (info && massingOnRef.current && map.getZoom() >= 13.5 && map.getLayer('massing')) {
         const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
         if (b) {
-          const box = document.createElement('div');
+          const content = document.createElement('div');
           for (const line of buildingLines(b.properties ?? {}, info.year)) {
             const p = document.createElement('p');
             p.textContent = line;
             p.style.margin = '0';
-            box.appendChild(p);
+            content.appendChild(p);
           }
-          popupRef.current = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+          popupRef.current = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(content).addTo(map);
           return;
         }
       }
@@ -246,6 +246,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
 
   useEffect(() => {
     if (mapRef.current) syncMassing(mapRef.current);
+    if (!massingOn) { popupRef.current?.remove(); popupRef.current = null; }
   }, [massingOn, syncMassing]);
 
   useEffect(() => {
