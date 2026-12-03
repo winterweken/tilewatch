@@ -19,14 +19,51 @@ def test_run_exits_zero_on_outage(tmp_path, monkeypatch):
     def down(client):
         raise SourceUnavailable("tile index: HTTP 503")
 
+    def ckan_down(client, **kw):
+        raise SourceUnavailable("massing releases: HTTP 503")
+
     monkeypatch.setattr(cli, "fetch_index", down)
+    monkeypatch.setattr(cli, "fetch_releases", ckan_down)
     code = cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")])
     assert code == 0
     events = json.loads((tmp_path / "out" / "events.json").read_text())
-    assert [e["kind"] for e in events] == ["source_unavailable"]
+    assert sorted((e["kind"], e["subject"]) for e in events) == [("source_unavailable", "massing_releases"),
+                                                                 ("source_unavailable", "tile_index")]
+
+
+def test_cli_run_survives_release_failure(tmp_path, monkeypatch, index_geojson, capsys):
+    from conftest import obs
+
+    def ckan_down(client, **kw):
+        raise SourceUnavailable("massing releases: HTTP 503")
+
+    from tilewatch.sources.tile_index import TileRecord
+    tiles = [TileRecord("52K", {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]},
+                        "https://opendata.toronto.ca/city.planning/3d-massing/2025/SketchUp/52K.skp",
+                        "https://opendata.toronto.ca/city.planning/3d-massing/2025/AutoCAD/52K.dwg")]
+    monkeypatch.setattr(cli, "fetch_index", lambda client: tiles)
+    monkeypatch.setattr(cli, "head_many", lambda client, urls: {u: obs(u) for u in urls})
+    monkeypatch.setattr(cli, "fetch_releases", ckan_down)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "tiles" / "52K.json").exists()
+    assert "releases FAILED" in capsys.readouterr().out
 
 
 def test_export_creates_home(tmp_path):
     home = tmp_path / "state"
     assert cli.main(["export", "--home", str(home), "--out", str(tmp_path / "out")]) == 0
     assert (home / "tilewatch.db").exists()
+
+
+def test_cli_run_exports_even_when_the_release_step_crashes(tmp_path, monkeypatch, capsys):
+    def index_down(client):
+        raise SourceUnavailable("tile index: HTTP 503")
+
+    def crash(*a, **kw):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(cli, "fetch_index", index_down)
+    monkeypatch.setattr(cli, "run_releases", crash)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "summary.json").exists()
+    assert "releases FAILED" in capsys.readouterr().out

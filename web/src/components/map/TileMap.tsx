@@ -7,18 +7,24 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import { layers, namedFlavor } from '@protomaps/basemaps';
-import { editionColour, readTokens, resolveColour } from './colours';
-import { legendItems } from './legend';
+import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
+import { legendItems, VERDICTS, verdictLegend } from './legend';
 import TilePanel from './TilePanel';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
 
 type Format = 'skp' | 'dwg';
-interface Summary { tiles: number; folder: number; skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number> }
+type Mode = 'verdict' | 'edition';
+export interface Summary {
+  tiles: number; folder: number; latest_release: string;
+  skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number>;
+  skp_by_verdict: Record<Verdict, number>; dwg_by_verdict: Record<Verdict, number>;
+}
 interface Props { summary: Summary; basemapUrl: string | null; notice: string | null }
 
 const TORONTO: LngLatBoundsLike = [[-79.64, 43.58], [-79.11, 43.86]];
 const FORMAT_LABEL: Record<Format, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
+const MODE_LABEL: Record<Mode, string> = { verdict: 'Verdict', edition: 'Edition' };
 
 let protocolAdded = false;
 
@@ -37,14 +43,23 @@ function flatten(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
   return {
     ...fc,
     features: fc.features.map((f) => {
-      const p = f.properties as { name: string; skp: { edition: string | null }; dwg: { edition: string | null } };
-      return { ...f, id: undefined, properties: { name: p.name, skp_edition: p.skp.edition ?? 'unknown', dwg_edition: p.dwg.edition ?? 'unknown' } };
+      type File = { edition: string | null; verdict?: Verdict | null };
+      const p = f.properties as { name: string; skp: File; dwg: File };
+      return { ...f, id: undefined, properties: {
+        name: p.name,
+        skp_edition: p.skp.edition ?? 'unknown', dwg_edition: p.dwg.edition ?? 'unknown',
+        skp_verdict: p.skp.verdict ?? 'unknown', dwg_verdict: p.dwg.verdict ?? 'unknown',
+      } };
     }),
   };
 }
 
-function colourExpr(field: string, editions: string[], tokens: Record<string, string>): ExpressionSpecification {
-  const pairs = editions.flatMap((e) => [e, resolveColour(editionColour(e), tokens)]);
+function colourExpr(mode: Mode, format: Format, editions: string[], latest: string,
+  tokens: Record<string, string>): ExpressionSpecification {
+  const pairs = mode === 'verdict'
+    ? VERDICTS.flatMap((v) => [v, resolveColour(verdictColour(v), tokens)])
+    : editions.flatMap((e) => [e, resolveColour(editionColour(e, latest), tokens)]);
+  const field: string = `${format}_${mode}`;
   return ['match', ['get', field], ...pairs, resolveColour('var(--strong)', tokens)] as ExpressionSpecification;
 }
 
@@ -56,6 +71,10 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   // The layer is added asynchronously; it must start with whatever format is chosen by then, not always SketchUp.
   const formatRef = useRef<Format>('skp');
   formatRef.current = format;
+  const [mode, setMode] = useState<Mode>('verdict');
+  const modeRef = useRef<Mode>('verdict');
+  modeRef.current = mode;
+  const latest = summary.latest_release;
   const [names, setNames] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<TileDetail | null>(null);
@@ -72,7 +91,11 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, []);
 
   const byEdition = format === 'skp' ? summary.skp_by_edition : summary.dwg_by_edition;
-  const legend = useMemo(() => legendItems(byEdition), [byEdition]);
+  const byVerdict = format === 'skp' ? summary.skp_by_verdict : summary.dwg_by_verdict;
+  const legend = useMemo(
+    () => (mode === 'verdict' ? verdictLegend(byVerdict) : legendItems(byEdition, latest)),
+    [mode, byVerdict, byEdition, latest],
+  );
   const editions = useMemo(
     () => [...new Set([...Object.keys(summary.skp_by_edition), ...Object.keys(summary.dwg_by_edition)])],
     [summary],
@@ -139,7 +162,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
       map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
-        paint: { 'fill-color': colourExpr(`${formatRef.current}_edition`, editions, tokens),
+        paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens),
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } });
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
         paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } });
@@ -155,13 +178,13 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     map.on('mouseenter', 'tile-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'tile-fill', () => { map.getCanvas().style.cursor = ''; });
     return () => { resize.disconnect(); map.remove(); mapRef.current = null; };
-  }, [basemapUrl, editions, select]);
+  }, [basemapUrl, editions, latest, select]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map?.getLayer('tile-fill')) return;
-    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(`${format}_edition`, editions, readTokens()));
-  }, [format, editions]);
+    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(mode, format, editions, latest, readTokens()));
+  }, [mode, format, editions, latest]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') select(null); };
@@ -177,15 +200,19 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     else setSearchError(q ? `No tile called ${query.trim()}` : null);
   };
 
-  const sk = summary.skp_by_edition;
+  const counts = byVerdict;
   return (
     <div className="tw-map">
       <div ref={box} className="tw-map__canvas" role="region" aria-label="Map of the City's 3D Massing tiles" />
       <section className="tw-pane tw-pane--head ndy-glass-text" aria-label="Summary">
         <p className="tw-pane__kicker">City of Toronto · 3D Massing tiles</p>
         <h1 className="tw-pane__title">{summary.tiles} tiles in the “{summary.folder}” folder</h1>
+        <p className="tw-pane__text tw-pane__counts">
+          {summary.tiles} tiles · {FORMAT_LABEL[format]}: {counts.current} current · {counts.unchanged} old, unchanged
+          · {counts.stale} stale{counts.unknown ? ` · ${counts.unknown} not known yet` : ''}
+        </p>
         <p className="tw-pane__text">
-          {(sk['2021'] ?? 0)} of their SketchUp files were cut from the 2021 release. The folder name is not the file's age.
+          Stale means footprints changed after the release the file was cut from. The folder name is not the file's age.
         </p>
         {liveNotice && <p className="tw-pane__notice" role="status">{liveNotice}</p>}
         <form className="tw-search" onSubmit={onSearch} role="search">
@@ -199,15 +226,23 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       </section>
       <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend">
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
+          {(['verdict', 'edition'] as Mode[]).map((m) => (
+            <button key={m} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={mode === m}
+              onClick={() => setMode(m)}>{MODE_LABEL[m]}</button>
+          ))}
+        </div>
+        <div className="tw-seg" role="group" aria-label="File format">
           {(['skp', 'dwg'] as Format[]).map((f) => (
             <button key={f} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={format === f}
               onClick={() => setFormat(f)}>{FORMAT_LABEL[f]}</button>
           ))}
         </div>
-        <p className="tw-pane__kicker">{FORMAT_LABEL[format]} file cut from</p>
+        <p className="tw-pane__kicker">
+          {mode === 'verdict' ? `${FORMAT_LABEL[format]} file against later releases` : `${FORMAT_LABEL[format]} file cut from`}
+        </p>
         <ul className="tw-legend">
           {legend.map((i) => (
-            <li key={i.edition}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
+            <li key={i.key}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
               <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
           ))}
         </ul>

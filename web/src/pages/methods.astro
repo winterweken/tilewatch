@@ -1,8 +1,11 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { SITE } from '../lib/site';
+import ReleaseChart from '../components/ReleaseChart.astro';
 import { loadJson } from '../lib/data';
-const summary = loadJson<{ tiles: number; folder: number; generated_at: string }>('summary.json');
+type Pair = { old: string; new: string; added: number; reshaped: number; removed: number };
+const summary = loadJson<{ tiles: number; folder: number; generated_at: string; latest_release?: string; pairs?: Pair[] }>(
+  'summary.json');
 ---
 <BaseLayout title="Methods" description="How Tilewatch reads the City's tile files.">
   <article class="ndy-prose tw-prose">
@@ -27,8 +30,48 @@ const summary = loadJson<{ tiles: number; folder: number; generated_at: string }
     </p>
     <p>
       Two files count as the same file only when their dates match to the second and their sizes match to the byte.
-      An old file is not necessarily a wrong file: whether anything changed in the buildings since is the next thing this site
-      will check, from the City's shapefiles.
+      An old file is not necessarily a wrong file. Whether anything changed in the buildings since is the next question.
+    </p>
+    <h2>Has anything changed since?</h2>
+    <p>
+      The City also publishes each year's massing as a shapefile of building footprints. Tilewatch downloads every release
+      and compares each one with the next, footprint by footprint, in the shapefiles' own Web Mercator coordinates.
+    </p>
+    <ul>
+      <li>
+        Every footprint looks for its best match in the other release: the one it overlaps most, measured as the shared
+        area divided by the combined area. A match of 0.95 or more is the <em>same</em> building; 0.30 to 0.95 is
+        <em>reshaped</em>; below 0.30 the building is <em>added</em>. Looking the other way, an old footprint with no match
+        of 0.30 or more was <em>removed</em>.
+      </li>
+      <li>
+        Each side finds its own best match, so a building split in two, or two merged into one, counts as reshaped rather
+        than as added and removed.
+      </li>
+      <li>A footprint belongs to the tile that holds a point inside it.</li>
+    </ul>
+    <p>Each tile file then gets a verdict, starting from the release it was cut from:</p>
+    <ul>
+      <li><strong>Current</strong>: cut from the latest release{summary.latest_release ? ` (${summary.latest_release})` : ''}.</li>
+      <li><strong>Old, unchanged</strong>: cut from an older release, and no footprint in the tile changed in any release since.</li>
+      <li><strong>Stale</strong>: footprints in the tile were added, reshaped or removed in a release after the file's own.</li>
+      <li><strong>Not known yet</strong>: a comparison it needs hasn't run, or the file has no date. It never reads as unchanged.</li>
+    </ul>
+    <p>
+      Heights are shown beside the verdict but never decide it: a height change of more than half a metre on an
+      unchanged footprint, a height-source label that changed, a ground or sea-level elevation set to zero. An old date
+      alone never makes a file stale.
+    </p>
+    <p>
+      The check runs back to each file's own release, which for most SketchUp files is 2021. That is why more tiles read
+      stale here than the four in the post, which compared 2023 with 2025 only.
+    </p>
+    {summary.pairs && summary.pairs.length > 0 && (
+      <ReleaseChart pairs={summary.pairs} caption="Footprints added, reshaped and removed across the city, release by release" />
+    )}
+    <p>
+      The 2016 release is a different product from the rest: it has no height fields, and downtown it traces buildings in
+      larger pieces. Most of the 2016→2017 change is the 2017 release splitting those footprints, not new building.
     </p>
     <h2>When the City is down</h2>
     <p>

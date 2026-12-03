@@ -3,7 +3,12 @@ name = "tilewatch"
 version = "0.1.0"
 description = "Watches the City of Toronto's 3D Massing context tiles and the developments that will change them."
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.27"]
+dependencies = [
+    "httpx>=0.27",
+    "numpy>=2.5.5",
+    "pyogrio>=0.13",
+    "shapely>=2.2",
+]
 
 [project.scripts]
 tilewatch = "tilewatch.cli:main"
@@ -20,6 +25,7 @@ packages = ["src/tilewatch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["golden: needs the real 2023 and 2025 releases"]
 
 [tool.ruff]
 line-length = 110

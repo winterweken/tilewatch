@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Tag from '../components/Tag.astro';
 import { loadJson } from '../lib/data';
-import { eventTitle, groupByDay, type TwEvent } from '../lib/events';
+import { eventHref, eventTitle, groupByDay, type TwEvent } from '../lib/events';
 
 const events = loadJson<TwEvent[]>('events.json');
 const groups = groupByDay(events);
@@ -30,9 +30,7 @@ const dayLabel = (d: string) =>
           {g.events.map((e) => (
             <li class="tw-event" id={`event-${e.id}`} data-kind={e.kind}>
               <span class="tw-event__title">
-                {e.subject !== 'tilewatch' && !e.subject.startsWith('tile_') ? (
-                  <a href={`/?tile=${encodeURIComponent(e.subject)}`}>{eventTitle(e)}</a>
-                ) : eventTitle(e)}
+                {eventHref(e) ? <a href={eventHref(e)!}>{eventTitle(e)}</a> : eventTitle(e)}
               </span>
               {e.note && <span class="tw-event__note">{e.note}</span>}
               <time class="tw-event__time" datetime={e.at}>{e.at.slice(11, 16)} UTC</time>

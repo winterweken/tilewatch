@@ -8,22 +8,22 @@ const EDITIONS = ['pre-2016', '2016', '2017', '2018', '2019', '2020', '2021', '2
 
 describe('editionColour', () => {
   it('maps the anchor editions to ramp steps', () => {
-    expect(editionColour('2019')).toBe('var(--ramp-0)');
-    expect(editionColour('pre-2016')).toBe('var(--ramp-0)');
-    expect(editionColour('2021')).toBe('var(--ramp-1)');
-    expect(editionColour('2025')).toBe('var(--ramp-2)');
+    expect(editionColour('2019', '2025')).toBe('var(--ramp-0)');
+    expect(editionColour('pre-2016', '2025')).toBe('var(--ramp-0)');
+    expect(editionColour('2021', '2025')).toBe('var(--ramp-1)');
+    expect(editionColour('2025', '2025')).toBe('var(--ramp-2)');
   });
   it('greys out files with no date', () => {
-    expect(editionColour(null)).toBe('var(--strong)');
-    expect(editionColour('unknown')).toBe('var(--strong)');
+    expect(editionColour(null, '2025')).toBe('var(--strong)');
+    expect(editionColour('unknown', '2025')).toBe('var(--strong)');
   });
   it('interpolates years in between', () => {
-    expect(editionColour('2020')).toBe('color-mix(in srgb, var(--ramp-0) 50%, var(--ramp-1))');
-    expect(editionColour('2023')).toBe('color-mix(in srgb, var(--ramp-1) 50%, var(--ramp-2))');
+    expect(editionColour('2020', '2025')).toBe('color-mix(in srgb, var(--ramp-0) 50%, var(--ramp-1))');
+    expect(editionColour('2023', '2025')).toBe('color-mix(in srgb, var(--ramp-1) 50%, var(--ramp-2))');
   });
   it('never uses the warning colours', () => {
     for (const e of EDITIONS) {
-      expect(editionColour(e)).not.toMatch(/ramp-3|ramp-4/);
+      expect(editionColour(e, '2025')).not.toMatch(/ramp-3|ramp-4/);
     }
   });
 });
@@ -32,16 +32,16 @@ describe('resolveColour', () => {
   const tokens = { 'ramp-0': '#2f2bff', 'ramp-1': '#00b3a4', 'ramp-2': '#9be22d', strong: '#858279' };
   it('resolves tokens and mixes', () => {
     expect(resolveColour('var(--ramp-1)', tokens)).toBe('#00b3a4');
-    expect(resolveColour(editionColour('2020'), tokens)).toBe(mixHex('#2f2bff', '#00b3a4', 0.5));
+    expect(resolveColour(editionColour('2020', '2025'), tokens)).toBe(mixHex('#2f2bff', '#00b3a4', 0.5));
     expect(mixHex('#000000', '#ffffff', 0.5)).toBe('#808080');
   });
 });
 
 describe('legendItems', () => {
   it('lists editions oldest first with counts', () => {
-    const items = legendItems({ '2025': 59, '2021': 93, unknown: 1 });
+    const items = legendItems({ '2025': 59, '2021': 93, unknown: 1 }, '2025');
     expect(items.map((i) => i.label)).toEqual(['2021 edition', '2025 edition', 'No date']);
-    expect(items[0]).toEqual({ edition: '2021', label: '2021 edition', count: 93, colour: 'var(--ramp-1)' });
+    expect(items[0]).toEqual({ key: '2021', label: '2021 edition', count: 93, colour: 'var(--ramp-1)' });
   });
 });
 
@@ -92,5 +92,76 @@ describe('switching tiles', () => {
 
   it('shows the facts once they belong to the selected tile', () => {
     expect(detailFor('52K', first)).toBe(first);
+  });
+});
+
+import { verdictColour } from '../src/components/map/colours';
+import { verdictLegend } from '../src/components/map/legend';
+import { heightLine, verdictLine, type VerdictDetail } from '../src/components/map/panel';
+
+const ZERO = { added: 0, reshaped: 0, removed: 0, height_changed: 0, max_zeroed: 0, src_relabel: 0, surf_zeroed: 0,
+  msl_zeroed: 0 };
+const v = (over: Partial<VerdictDetail>): VerdictDetail =>
+  ({ status: 'unchanged', edition: '2021', latest: '2025', changed_in: [], since: { ...ZERO }, missing: [], ...over });
+
+describe('verdictColour', () => {
+  it('uses the agreed ramp steps', () => {
+    expect(verdictColour('current')).toBe('var(--ramp-2)');
+    expect(verdictColour('unchanged')).toBe('var(--ramp-1)');
+    expect(verdictColour('stale')).toBe('var(--ramp-3)');
+    expect(verdictColour('unknown')).toBe('var(--strong)');
+    expect(verdictColour(null)).toBe('var(--strong)');
+  });
+  it('never uses ramp-4', () => {
+    for (const s of ['current', 'unchanged', 'stale', 'unknown', null, undefined] as const) {
+      expect(verdictColour(s)).not.toMatch(/ramp-4/);
+    }
+  });
+});
+
+describe('editionColour follows the latest release in the data', () => {
+  it('re-anchors on a new release', () => {
+    expect(editionColour('2025', '2026')).not.toBe('var(--ramp-2)');
+    expect(editionColour('2026', '2026')).toBe('var(--ramp-2)');
+  });
+});
+
+describe('verdictLegend', () => {
+  it('lists the four verdicts in a fixed order with counts', () => {
+    const items = verdictLegend({ stale: 7, current: 59, unknown: 0, unchanged: 99 });
+    expect(items.map((i) => i.label)).toEqual(['Current', 'Old, unchanged', 'Stale', 'Not known yet']);
+    expect(items.map((i) => i.count)).toEqual([59, 99, 7, 0]);
+    expect(items[2].colour).toBe('var(--ramp-3)');
+  });
+});
+
+describe('verdictLine', () => {
+  it('says what each verdict means', () => {
+    expect(verdictLine(v({ status: 'current', edition: '2025' }))).toBe('Current: cut from the 2025 release');
+    expect(verdictLine(v({}))).toBe('Old, unchanged: no footprint changes since the 2021 release');
+    expect(verdictLine(v({ status: 'stale', since: { ...ZERO, added: 38, reshaped: 2, removed: 13 } })))
+      .toBe('Stale: 38 added, 2 reshaped, 13 removed since the 2021 release');
+    expect(verdictLine(v({ status: 'stale', since: { ...ZERO, added: 5 } }))).toBe('Stale: 5 added since the 2021 release');
+    expect(verdictLine(v({ status: 'unknown', edition: '2019', missing: [['2019', '2020']] })))
+      .toBe("Not known yet: the 2019→2020 comparison hasn't run");
+    expect(verdictLine(v({ status: 'unknown', edition: null }))).toBe('Not known yet: the file has no date');
+  });
+});
+
+describe('heightLine', () => {
+  it('is null when nothing else changed', () => {
+    expect(heightLine({ ...ZERO, added: 4 })).toBeNull();
+  });
+  it('lists the non-zero findings', () => {
+    expect(heightLine({ ...ZERO, height_changed: 3, src_relabel: 289, surf_zeroed: 291 }))
+      .toBe('Also since then: 3 height changes, 289 height-source relabels, 291 ground elevations zeroed');
+    expect(heightLine({ ...ZERO, height_changed: 1 })).toBe('Also since then: 1 height change');
+  });
+});
+
+describe('50G_NORTH3 from the export', () => {
+  const tile = JSON.parse(readFileSync(new URL('../fixtures/data/tiles/50G_NORTH3.json', import.meta.url), 'utf8'));
+  it('reads its SketchUp verdict back to the 2021 release', () => {
+    expect(verdictLine(tile.skp.verdict)).toMatch(/^Stale: .* since the 2021 release$/);
   });
 });

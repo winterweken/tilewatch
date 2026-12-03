@@ -1,0 +1,60 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ReleaseChart from '../../components/ReleaseChart.astro';
+import Tag from '../../components/Tag.astro';
+import { loadJson } from '../../lib/data';
+import { eventTitle, type TwEvent } from '../../lib/events';
+import {
+  day, fileDateLabel, heightLine, historyLine, megabytes, panelRows, verdictLine, type TileDetail,
+} from '../../components/map/panel';
+
+export function getStaticPaths() {
+  const fc = loadJson<{ features: { properties: { name: string } }[] }>('tiles.geojson');
+  return fc.features.map((f) => ({ params: { name: f.properties.name } }));
+}
+
+type Pair = { old: string; new: string; added: number; reshaped: number; removed: number };
+const { name } = Astro.params;
+const tile = loadJson<TileDetail & { events: TwEvent[]; pairs?: Pair[] }>(`tiles/${name}.json`);
+const cutFrom = (e: string | null) => (e ? (e === 'pre-2016' ? 'before 2016' : `${e} release`) : '—');
+---
+<BaseLayout title={`Tile ${name}`} description={`What the City's ${name} massing tile files really are, and what changed since.`}>
+  <header class="tw-head">
+    <p class="tw-kicker">Tile</p>
+    <h1 class="tw-title tw-title--mono">{name}</h1>
+    <p class="tw-lede"><a href={`/?tile=${encodeURIComponent(name!)}`}>Show on the map →</a></p>
+  </header>
+  <div class="tw-tile">
+    {panelRows(tile).map((r) => (
+      <section class="tw-tile__file">
+        <h2 class="tw-tile__format">{r.format}</h2>
+        {r.file.verdict && <p class="tw-tile__verdict">{verdictLine(r.file.verdict)}</p>}
+        {r.file.verdict && heightLine(r.file.verdict.since) && <p class="tw-tile__note">{heightLine(r.file.verdict.since)}</p>}
+        <dl class="tw-tile__facts">
+          <div><dt>Folder says</dt><dd>{r.folder ?? '—'}</dd></div>
+          <div><dt>File date</dt><dd>{fileDateLabel(r.file)}</dd></div>
+          <div><dt>Cut from</dt><dd>{cutFrom(r.file.edition)}</dd></div>
+          <div><dt>Size</dt><dd>{r.file.size != null ? megabytes(r.file.size) : '—'}</dd></div>
+        </dl>
+        {r.file.history.length > 0 && <p class="tw-tile__note">{historyLine(r.file)}</p>}
+        {r.file.present && <a href={r.file.url} rel="noopener">Download from the City ({r.format})</a>}
+      </section>
+    ))}
+  </div>
+  <section class="tw-tile__section">
+    <h2>Footprint changes in this tile</h2>
+    <ReleaseChart pairs={tile.pairs ?? []} caption={`Footprints added, reshaped and removed in ${name}, release by release`} />
+  </section>
+  <section class="tw-tile__section">
+    <h2>Changes seen</h2>
+    {tile.events.length ? (
+      <ul class="tw-events">
+        {tile.events.map((e) => (
+          <li class="tw-event"><span class="tw-event__title"><a href={`/changes/#event-${e.id}`}>{eventTitle(e)}</a></span>
+            <time class="tw-event__time" datetime={e.at}>{day(e.at)}</time></li>
+        ))}
+      </ul>
+    ) : <p>None since tracking started.</p>}
+  </section>
+  <Tag href="/" variant="compact">Back to the map</Tag>
+</BaseLayout>

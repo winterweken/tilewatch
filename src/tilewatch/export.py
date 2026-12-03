@@ -7,11 +7,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from tilewatch import config
+from tilewatch.compare import COUNT_KEYS, METHOD_VERSION, OUTSIDE
 from tilewatch.events import iso
 from tilewatch.observe import last_good_obs, latest_index, served_in
-from tilewatch.releases import edition_of, folder_year
+from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
+from tilewatch.verdicts import FOOTPRINT, verdict
 
-SOURCES = ("tile_index", "tile_files")
+SOURCES = ("tile_index", "tile_files", "massing_releases")
+VERDICTS = ("current", "unchanged", "stale", "unknown")
 MAX_EVENTS = 500
 MAX_TILE_EVENTS = 50
 
@@ -29,7 +32,8 @@ def _event(r: sqlite3.Row) -> dict:
             "after": json.loads(r["after"]) if r["after"] else None, "note": r["note"]}
 
 
-def _file_view(conn, tile: str, fmt: str, url: str) -> tuple[dict, list[dict]]:
+def _file_view(conn, tile: str, fmt: str, url: str, dates, years: list[str],
+               tile_pairs: dict) -> tuple[dict, list[dict], dict]:
     o = last_good_obs(conn, tile, fmt)
     if o is not None and o.url != url:
         o = None  # the last good check was of an older link: it says nothing about the file at this one
@@ -40,10 +44,46 @@ def _file_view(conn, tile: str, fmt: str, url: str) -> tuple[dict, list[dict]]:
         "present": bool(o and o.present),
         "last_modified": iso(o.last_modified) if o else None,
         "size": o.size if o else None,
-        "edition": edition_of(o.last_modified) if o else None,
+        "edition": edition_of(o.last_modified, dates) if o else None,
         "served_in": [h["folder_year"] for h in history if h["same_as_current"]],
     }
-    return view, history
+    v = verdict(view["edition"] if view["present"] else None, years, tile_pairs)
+    view["verdict"] = v["status"]
+    view["changes_since"] = ({k: v["since"][k] for k in FOOTPRINT}
+                             if v["status"] in ("stale", "unchanged") else None)
+    return view, history, v
+
+
+def _pair_counts(conn) -> dict[str, dict[tuple[str, str], dict[str, int]]]:
+    """Every per-tile count that still describes the releases on disk, by tile, then by (old, new).
+
+    A pair cut from an earlier copy of either release (the City replaced it and the recompute hasn't succeeded) or by an
+    older method is left out, so the files that need it read "not known yet" rather than a verdict from stale counts.
+    """
+    out: dict[str, dict[tuple[str, str], dict[str, int]]] = {}
+    rows = conn.execute(
+        "SELECT pt.* FROM pair_tiles pt JOIN pairs p ON p.old = pt.old AND p.new = pt.new "
+        "JOIN releases a ON a.year = p.old JOIN releases b ON b.year = p.new "
+        "WHERE p.method = ? AND p.old_sha256 = a.file_sha256 AND p.new_sha256 = b.file_sha256 "
+        "ORDER BY pt.old, pt.new", (METHOD_VERSION,))
+    for r in rows:
+        out.setdefault(r["tile"], {})[(r["old"], r["new"])] = {k: r[k] for k in COUNT_KEYS}
+    return out
+
+
+def _pair_totals(by_tile: dict) -> list[dict]:
+    totals: dict[tuple[str, str], dict] = {}
+    for tile, pairs in by_tile.items():
+        for key, c in pairs.items():
+            t = totals.setdefault(key, {"old": key[0], "new": key[1], **dict.fromkeys(FOOTPRINT, 0),
+                                        "tiles_changed": 0, "outside_grid": dict.fromkeys(FOOTPRINT, 0)})
+            for k in FOOTPRINT:
+                t[k] += c[k]
+            if tile == OUTSIDE:
+                t["outside_grid"] = {k: c[k] for k in FOOTPRINT}
+            elif any(c[k] for k in FOOTPRINT):
+                t["tiles_changed"] += 1
+    return [totals[k] for k in sorted(totals)]
 
 
 def _status(conn, now: datetime) -> dict:
@@ -60,11 +100,18 @@ def _status(conn, now: datetime) -> dict:
 def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     out_dir = Path(out_dir)
     tiles = latest_index(conn) or {}
+    dates = release_dates(conn)
+    years = known_years(conn)
+    by_tile = _pair_counts(conn)
     features, skp_ed, dwg_ed, folders = [], Counter(), Counter(), Counter()
+    skp_v, dwg_v = Counter(dict.fromkeys(VERDICTS, 0)), Counter(dict.fromkeys(VERDICTS, 0))
     for name in sorted(tiles):
         t = tiles[name]
-        skp, skp_hist = _file_view(conn, name, "skp", t.skp_url)
-        dwg, dwg_hist = _file_view(conn, name, "dwg", t.dwg_url)
+        tile_pairs = by_tile.get(name, {})
+        skp, skp_hist, skp_verdict = _file_view(conn, name, "skp", t.skp_url, dates, years, tile_pairs)
+        dwg, dwg_hist, dwg_verdict = _file_view(conn, name, "dwg", t.dwg_url, dates, years, tile_pairs)
+        skp_v[skp["verdict"]] += 1
+        dwg_v[dwg["verdict"]] += 1
         folder = folder_year(t.skp_url)
         folders[folder] += 1
         skp_ed[skp["edition"] or "unknown"] += 1
@@ -76,8 +123,10 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
                          "properties": {"name": name, "folder": folder, "skp": skp, "dwg": dwg,
                                         "event_count": len(events)}})
         _write(out_dir / "tiles" / f"{name}.json",
-               {"name": name, "folder": folder, "skp": {**skp, "history": skp_hist},
-                "dwg": {**dwg, "history": dwg_hist}, "events": events})
+               {"name": name, "folder": folder,
+                "skp": {**skp, "history": skp_hist, "verdict": skp_verdict},
+                "dwg": {**dwg, "history": dwg_hist, "verdict": dwg_verdict}, "events": events,
+                "pairs": [{"old": a, "new": b, **c} for (a, b), c in sorted(tile_pairs.items())]})
     _write(out_dir / "tiles.geojson", {"type": "FeatureCollection", "features": features})
     rows = conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (MAX_EVENTS,)).fetchall()
     _write(out_dir / "events.json", [_event(r) for r in rows])
@@ -87,5 +136,10 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         "tiles": len(tiles),
         "skp_by_edition": dict(sorted(skp_ed.items())),
         "dwg_by_edition": dict(sorted(dwg_ed.items())),
+        "latest_release": latest_release(conn),
+        "releases": [{"year": y, "published": dates[y].isoformat()} for y in years],
+        "skp_by_verdict": {k: skp_v[k] for k in VERDICTS},
+        "dwg_by_verdict": {k: dwg_v[k] for k in VERDICTS},
+        "pairs": _pair_totals(by_tile),
     })
     _write(out_dir / "status.json", _status(conn, now))

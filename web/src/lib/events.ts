@@ -10,8 +10,12 @@ export interface TwEvent {
 }
 
 const FORMAT: Record<string, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
-const SOURCE: Record<string, string> = { tile_index: 'City tile index', tile_files: 'City file server' };
-const SOURCE_SHORT: Record<string, string> = { tile_index: 'tile index', tile_files: 'tile files' };
+const SOURCE: Record<string, string> = {
+  tile_index: 'City tile index', tile_files: 'City file server', massing_releases: 'City massing releases',
+};
+const SOURCE_SHORT: Record<string, string> = {
+  tile_index: 'tile index', tile_files: 'tile files', massing_releases: 'massing releases',
+};
 
 const fmt = (e: TwEvent) => FORMAT[String((e.after ?? e.before ?? {}).format ?? '')] ?? 'Tile';
 
@@ -35,9 +39,20 @@ export function eventTitle(e: TwEvent): string {
       return `${e.subject}: ${fmt(e)} file no longer served`;
     case 'file_served_again':
       return `${e.subject}: ${fmt(e)} file served again`;
+    case 'release_published':
+      return `${e.subject} published`;
+    case 'release_replaced':
+      return `${e.subject}: file replaced by the City`;
     default:
       return `${e.subject}: ${e.kind}`;
   }
+}
+
+/** Where an event's title links: its tile on the map, the methods page for a release, nothing for an outage. */
+export function eventHref(e: TwEvent): string | null {
+  if (e.kind === 'tracking_started' || e.kind === 'source_unavailable') return null;
+  if (e.kind === 'release_published' || e.kind === 'release_replaced' || / release$/.test(e.subject)) return '/methods/';
+  return `/?tile=${encodeURIComponent(e.subject)}`;
 }
 
 /** The Toronto calendar date of an ISO instant, as YYYY-MM-DD. */

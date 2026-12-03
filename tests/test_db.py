@@ -1,6 +1,8 @@
+import sqlite3
+
 from tilewatch import db
 
-TABLES = {"fetches", "tiles", "file_obs", "events"}
+TABLES = {"fetches", "tiles", "file_obs", "events", "releases", "pairs", "pair_tiles"}
 
 
 def _tables(conn):
@@ -10,11 +12,31 @@ def _tables(conn):
 def test_connect_creates_schema(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     assert TABLES <= _tables(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_connect_is_idempotent(tmp_path):
     db.connect(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
     assert TABLES <= _tables(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+V1_SCHEMA = """
+CREATE TABLE fetches (id INTEGER PRIMARY KEY, source TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+    ok INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE TABLE events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
+    before TEXT, after TEXT, note TEXT NOT NULL DEFAULT '');
+INSERT INTO events (at, kind, subject) VALUES ('2026-11-29T09:00:00Z', 'tracking_started', 'tilewatch');
+PRAGMA user_version = 1;
+"""
+
+
+def test_v1_database_migrates(tmp_path):
+    old = sqlite3.connect(tmp_path / "t.db")
+    old.executescript(V1_SCHEMA)
+    old.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert {"releases", "pairs", "pair_tiles"} <= _tables(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("SELECT kind FROM events").fetchone()[0] == "tracking_started"

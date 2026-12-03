@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
-import { day, detailFor, fileDateLabel, historyLine, megabytes, panelRows, type TileDetail } from './panel';
+import {
+  day, detailFor, fileDateLabel, heightLine, historyLine, megabytes, panelRows, verdictLine, type TileDetail,
+} from './panel';
 
 interface Props { name: string; detail: TileDetail | null; onClose: () => void }
 
@@ -21,6 +23,10 @@ export default function TilePanel({ name, detail: fetched, onClose }: Props) {
           {panelRows(detail).map((r) => (
             <section key={r.format} className="tw-file">
               <h3 className="tw-pane__kicker">{r.format}</h3>
+              {r.file.verdict && <p className="tw-pane__verdict">{verdictLine(r.file.verdict)}</p>}
+              {r.file.verdict && heightLine(r.file.verdict.since) && (
+                <p className="tw-pane__text">{heightLine(r.file.verdict.since)}</p>
+              )}
               <dl className="tw-facts">
                 <div><dt>Folder says</dt><dd>{r.folder ?? '—'}</dd></div>
                 <div><dt>File date</dt><dd>{fileDateLabel(r.file)}</dd></div>
@@ -33,6 +39,7 @@ export default function TilePanel({ name, detail: fetched, onClose }: Props) {
               {r.file.present && <a className="tw-link" href={r.file.url} rel="noopener">Download from the City ({r.format})</a>}
             </section>
           ))}
+          <a className="tw-link" href={`/tile/${encodeURIComponent(name)}/`}>Tile page →</a>
           <section className="tw-file">
             <h3 className="tw-pane__kicker">Changes seen</h3>
             {detail.events.length ? (
