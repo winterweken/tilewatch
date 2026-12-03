@@ -148,6 +148,13 @@ def _to_mercator(coords: np.ndarray) -> np.ndarray:
     return np.column_stack([R_EARTH * lon, R_EARTH * np.log(np.tan(math.pi / 4 + lat / 2))])
 
 
+def to_lonlat(coords: np.ndarray) -> np.ndarray:
+    """Inverse of _to_mercator (spherical Web Mercator)."""
+    lon = np.degrees(coords[:, 0] / R_EARTH)
+    lat = np.degrees(2 * np.arctan(np.exp(coords[:, 1] / R_EARTH)) - math.pi / 2)
+    return np.column_stack([lon, lat])
+
+
 def mercator(outline: dict) -> shapely.Geometry:
     """A GeoJSON geometry in lon/lat (EPSG:4326) as EPSG:3857, the releases' own frame."""
     return shapely.transform(shapely.geometry.shape(outline), _to_mercator)

@@ -14,11 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
 import shapely
 
 from tilewatch import releases
-from tilewatch.compare import R_EARTH, Release, load_release
+from tilewatch.compare import Release, load_release, to_lonlat
 from tilewatch.events import iso
 
 STDERR_MAX = 500
@@ -36,20 +35,13 @@ class MassingResult:
     error: str | None = None
 
 
-def _to_lonlat(coords: np.ndarray) -> np.ndarray:
-    """Inverse of compare._to_mercator (spherical Web Mercator)."""
-    lon = np.degrees(coords[:, 0] / R_EARTH)
-    lat = np.degrees(2 * np.arctan(np.exp(coords[:, 1] / R_EARTH)) - math.pi / 2)
-    return np.column_stack([lon, lat])
-
-
 def _height(v: float) -> float | None:
     return None if math.isnan(v) else round(float(v), 1)
 
 
 def features(release: Release) -> Iterator[dict]:
     """GeoJSON Features in lon/lat; heights rounded to 0.1 m, NaN as null."""
-    geoms = shapely.transform(release.geoms, _to_lonlat)
+    geoms = shapely.transform(release.geoms, to_lonlat)
     for g, avg, mx, src in zip(geoms, release.avg_height, release.max_height, release.height_src, strict=True):
         yield {"type": "Feature", "geometry": json.loads(shapely.to_geojson(g)),
                "properties": {"avg_height": _height(avg), "max_height": _height(mx), "height_src": str(src)}}
