@@ -77,12 +77,16 @@ def test_events_newest_first(conn, tmp_path):
 
 def test_status_fresh_then_stale_after_48h(conn, tmp_path):
     conn.execute("INSERT INTO fetches (source, started_at, finished_at, ok) VALUES "
-                 "('massing_releases', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1)")
+                 "('massing_releases', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1), "
+                 "('applications', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1), "
+                 "('lots', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1)")
     export(conn, tmp_path, NOW + timedelta(hours=47))
     assert read(tmp_path / "status.json")["stale_sources"] == []
     export(conn, tmp_path, NOW + timedelta(hours=49))
     st = read(tmp_path / "status.json")
-    assert st["stale_sources"] == ["tile_index", "tile_files", "massing_releases"]
+    assert st["stale_sources"] == ["tile_index", "tile_files", "massing_releases", "applications"]  # lots: 45 days
+    export(conn, tmp_path, NOW + timedelta(days=46))
+    assert "lots" in read(tmp_path / "status.json")["stale_sources"]
     assert st["sources"]["tile_index"]["last_success"] == "2026-11-29T09:00:00Z"
 
 
@@ -102,7 +106,8 @@ def test_export_survives_index_outage(conn, tmp_path):
 def test_export_before_any_index(tmp_path):
     export(db.connect(":memory:"), tmp_path, NOW)
     assert read(tmp_path / "tiles.geojson")["features"] == []
-    assert read(tmp_path / "status.json")["stale_sources"] == ["tile_index", "tile_files", "massing_releases"]
+    assert read(tmp_path / "status.json")["stale_sources"] == ["tile_index", "tile_files", "massing_releases",
+                                                               "applications", "lots"]
 
 
 def test_writes_are_atomic(conn, tmp_path):
@@ -195,3 +200,26 @@ def test_a_pair_left_from_an_older_copy_of_a_release_reads_not_known(conn, tmp_p
     assert v["status"] == "unknown" and ["2021", "2022"] in v["missing"] and ["2022", "2023"] in v["missing"]
     assert {(p["old"], p["new"]) for p in read(tmp_path / "summary.json")["pairs"]}.isdisjoint(
         {("2021", "2022"), ("2022", "2023")})
+
+
+def _site(site_id, cofa):
+    return {"site_id": site_id, "status": "cofa" if cofa else "under_review", "cofa": cofa, "height": 3.2,
+            "height_src": "not stated", "numbers": [f"N{site_id}"], "address": "1 Front St W",
+            "at": "-79.383000,43.653000,17", "crossref": {"checked_against": None, "releases": []}}
+
+
+def test_tile_json_lists_sites_and_badge_skips_cofa(conn, tmp_path):
+    (tmp_path / "developments.sites.json").write_text(json.dumps(
+        {"52K": [_site(1, False), _site(2, True)], "_outside": [_site(3, False)]}))
+    export(conn, tmp_path, NOW)
+    assert [s["site_id"] for s in read(tmp_path / "tiles/52K.json")["sites"]] == [1, 2]
+    props = {f["properties"]["name"]: f["properties"] for f in read(tmp_path / "tiles.geojson")["features"]}
+    assert props["52K"]["coming"] == 1 and props["50G_NORTH3"]["coming"] == 0
+    assert read(tmp_path / "summary.json")["developments"] == {"coming_tiles": 1, "coming_sites": 1}
+
+
+def test_no_developments_yet(conn, tmp_path):
+    export(conn, tmp_path, NOW)
+    assert read(tmp_path / "tiles/52K.json")["sites"] == []
+    assert all(f["properties"]["coming"] == 0 for f in read(tmp_path / "tiles.geojson")["features"])
+    assert read(tmp_path / "summary.json")["developments"] == {"coming_tiles": 0, "coming_sites": 0}

@@ -20,7 +20,9 @@ SAME_IOU = 0.95
 RESHAPED_IOU = 0.30
 HEIGHT_DELTA_M = 0.5
 OUTSIDE = "_outside"
-METHOD_VERSION = 2  # v1 pairs were computed with swapped height fields; the bump makes the nightly run recompute them
+# 2: v1 pairs were computed with swapped height fields. 3: pairs also store their changed footprints (pair_changes).
+# A bump makes the nightly run recompute every pair.
+METHOD_VERSION = 3
 CHUNK = 200_000
 # IoU is rounded before it is classified, so a ratio that is exactly 0.95 or 0.30 on paper is not lost to float noise.
 IOU_DECIMALS = 9
@@ -133,9 +135,24 @@ def compare(old: Release, new: Release, chunk: int = CHUNK) -> PairResult:
     return PairResult(new_class, new_best, best_iou_old < RESHAPED_IOU)
 
 
+def changed_geoms(old: Release, new: Release, r: PairResult) -> list[tuple[str, bytes]]:
+    """The pair's changed footprints as (class, WKB in EPSG:3857): added and reshaped from the newer release, in its
+    order, then removed from the older one."""
+    out = [(str(c), bytes(w)) for c, w in zip(r.new_class, shapely.to_wkb(new.geoms), strict=True) if c != "same"]
+    out += [("removed", bytes(w)) for w in shapely.to_wkb(old.geoms[r.old_removed])]
+    return out
+
+
 def _to_mercator(coords: np.ndarray) -> np.ndarray:
     lon, lat = np.radians(coords[:, 0]), np.radians(coords[:, 1])
     return np.column_stack([R_EARTH * lon, R_EARTH * np.log(np.tan(math.pi / 4 + lat / 2))])
+
+
+def to_lonlat(coords: np.ndarray) -> np.ndarray:
+    """Inverse of _to_mercator (spherical Web Mercator)."""
+    lon = np.degrees(coords[:, 0] / R_EARTH)
+    lat = np.degrees(2 * np.arctan(np.exp(coords[:, 1] / R_EARTH)) - math.pi / 2)
+    return np.column_stack([lon, lat])
 
 
 def mercator(outline: dict) -> shapely.Geometry:

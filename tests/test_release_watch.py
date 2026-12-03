@@ -1,12 +1,13 @@
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+import shapely
 
 from conftest import tile
 from tilewatch import db
 from tilewatch.compare import COUNT_KEYS, METHOD_VERSION, OUTSIDE
-from tilewatch.release_watch import run_releases
+from tilewatch.release_watch import PairOutput, pair_changes, run_releases
 from tilewatch.sources import SourceUnavailable
 from tilewatch.sources.massing import ReleaseResource
 
@@ -48,7 +49,8 @@ class Fakes:
         self.pairs.append((old, new))
         counts = {t: dict.fromkeys(COUNT_KEYS, 0) for t in (*sorted(tiles), OUTSIDE)}
         counts[min(tiles)]["added"] = 1
-        return counts
+        return PairOutput(counts, [("added", shapely.to_wkb(shapely.box(0, 0, 1, 1))),
+                                   ("removed", shapely.to_wkb(shapely.box(5, 5, 6, 6)))])
 
 
 @pytest.fixture
@@ -253,3 +255,24 @@ def test_the_deadline_reaches_the_downloader(conn, tmp_path):
     run_releases(conn, None, NOW, tmp_path / "massing", fetch_fn=catalogue(), download_fn=spy,
                  compare_pair_fn=f.compare, clock=lambda: 50.0, download_budget_s=1000)
     assert set(seen) == {1050.0}
+
+
+def test_store_pair_writes_changes_and_replaces_them(conn, tmp_path):
+    f = Fakes()
+    run(conn, tmp_path, f, catalogue())
+    n = conn.execute("SELECT COUNT(*) FROM pair_changes WHERE old='2023' AND new='2025'").fetchone()[0]
+    assert n == 2
+    conn.execute("UPDATE pairs SET method = method - 1")  # an older method: every pair is recomputed
+    f.pairs.clear()
+    run(conn, tmp_path, f, catalogue(), now=NOW + timedelta(days=1))
+    assert len(f.pairs) == 8
+    assert conn.execute("SELECT COUNT(*) FROM pair_changes WHERE old='2023' AND new='2025'").fetchone()[0] == 2
+
+
+def test_pair_changes_after_date(conn, tmp_path):
+    run(conn, tmp_path, Fakes(), catalogue())
+    rows = pair_changes(conn, date(2024, 1, 1))
+    assert {y for y, _, _ in rows} == {"2025"}
+    assert sorted(c for _, c, _ in rows) == ["added", "removed"]
+    assert rows[0][2].geom_type == "Polygon"
+    assert len(pair_changes(conn, date(2000, 1, 1))) == 16  # 8 pairs x 2

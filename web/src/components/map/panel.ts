@@ -1,6 +1,7 @@
 /** What the tile panel says about each file. */
 import type { TwEvent } from '../../lib/events';
 import type { Verdict } from './colours';
+import { STATUS_LABEL, STATUS_ORDER, type Crossref, type Status } from './developments';
 
 export interface Since {
   added: number; reshaped: number; removed: number; height_changed: number; max_zeroed: number; src_relabel: number;
@@ -29,7 +30,22 @@ export interface FileDetail {
   /** Absent in data exported before Phase 2. */
   verdict?: VerdictDetail;
 }
-export interface TileDetail { name: string; folder: number | null; skp: FileDetail; dwg: FileDetail; events: TwEvent[] }
+/** One development site on a tile, as the export writes it (developments.sites.json). */
+export interface SiteEntry {
+  site_id: number;
+  status: Status;
+  cofa: boolean;
+  height: number;
+  height_src: string;
+  numbers: string[];
+  address: string;
+  at: string;
+  crossref: Crossref;
+}
+/** `sites` is absent in data exported before the development applications. */
+export interface TileDetail {
+  name: string; folder: number | null; skp: FileDetail; dwg: FileDetail; events: TwEvent[]; sites?: SiteEntry[];
+}
 /** The fetched facts, only while they are the selected tile's: a slower earlier request must never fill a new tile's panel. */
 export function detailFor(name: string, detail: TileDetail | null): TileDetail | null {
   return detail && detail.name === name ? detail : null;
@@ -100,4 +116,38 @@ export function heightLine(s: Since): string | null {
     s.msl_zeroed && plural(s.msl_zeroed, 'height above sea level zeroed', 'heights above sea level zeroed'),
   ].filter(Boolean);
   return parts.length ? `Also since then: ${parts.join(', ')}` : null;
+}
+
+/** The tile's "changes coming" line. Minor variances and consents are not counted, as on the map's badge. */
+export function comingLine(sites: SiteEntry[]): string | null {
+  const n = sites.filter((x) => !x.cofa).length;
+  return n ? `Changes coming: ${plural(n, 'site', 'sites')}` : null;
+}
+
+/** A height never stands without its source: "35 m stated", "176 m from 55 storeys", or "height not stated". */
+function heightShort(x: SiteEntry): string {
+  const src = x.height_src ?? '';
+  if (!src || src === 'not stated') return 'height not stated';
+  const m = `${Number(x.height.toFixed(1))} m`;
+  if (src.startsWith('stated')) return `${m} stated`;
+  const storeys = /^from (\d+) storeys/.exec(src);
+  return storeys ? `${m} from ${storeys[1]} storeys` : `${m} (${src})`;
+}
+
+/** One site in a tile's list: where, how far along, how tall, and whether the massing changed there since. */
+export function siteRow(x: SiteEntry): string {
+  const parts = [x.address || x.numbers[0] || `Site ${x.site_id}`, STATUS_LABEL[x.status] ?? x.status, heightShort(x)];
+  if (x.crossref?.releases?.length) parts.push('massing changed');
+  return parts.join(' · ');
+}
+
+/** Map link for a site row; null unless `at` looks like lon,lat,zoom. */
+export function siteHref(x: SiteEntry): string | null {
+  return /^-?\d+(\.\d+)?,-?\d+(\.\d+)?,\d+(\.\d+)?$/.test(x.at) ? `/?at=${x.at}` : null;
+}
+
+/** Most contested first (appealed, under review, approved), minor variances last; taller first within a status. */
+export function sortSites(sites: SiteEntry[]): SiteEntry[] {
+  const rank = (x: SiteEntry) => { const i = STATUS_ORDER.indexOf(x.status); return i < 0 ? STATUS_ORDER.length : i; };
+  return [...sites].sort((a, b) => rank(a) - rank(b) || b.height - a.height || a.site_id - b.site_id);
 }

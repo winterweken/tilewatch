@@ -92,3 +92,24 @@ describe('eventHref', () => {
     expect(eventHref(ev('tracking_started', 'tilewatch'))).toBeNull();
   });
 });
+
+describe('application events', () => {
+  const at = '-79.380000,43.650000,17';
+  const view = (status: string) => ({ status, group: 'under_review', address: '1 Front St W', at });
+  it('names them in plain words', () => {
+    expect(eventTitle(ev('application_added', '26 123456 STE 10 OZ', { after: view('Under Review') })))
+      .toBe('26 123456 STE 10 OZ: new application at 1 Front St W');
+    expect(eventTitle(ev('application_status_changed', '26 123456 STE 10 OZ',
+      { before: view('Under Review'), after: view('Council Approved') })))
+      .toBe('26 123456 STE 10 OZ: status changed, Under Review → Council Approved');
+    expect(eventTitle(ev('application_no_longer_listed', '26 123456 STE 10 OZ', { before: view('Under Review') })))
+      .toBe('26 123456 STE 10 OZ: no longer listed by the City');
+    expect(eventTitle(ev('source_unavailable', 'applications'))).toBe('City applications map unavailable');
+    expect(eventTitle(ev('source_unavailable', 'lots'))).toBe('City property boundaries unavailable');
+  });
+  it('links to the place on the map', () => {
+    expect(eventHref(ev('application_added', 'x', { after: view('Under Review') }))).toBe(`/?at=${at}`);
+    expect(eventHref(ev('application_no_longer_listed', 'x', { before: view('Under Review') }))).toBe(`/?at=${at}`);
+    expect(eventHref(ev('application_added', 'x', { after: { status: 'x' } }))).toBeNull();
+  });
+});

@@ -1,0 +1,173 @@
+{
+ "objectIdFieldName": "OBJECTID",
+ "globalIdFieldName": "",
+ "geometryType": "esriGeometryPoint",
+ "spatialReference": {
+  "wkid": 4326,
+  "latestWkid": 4326
+ },
+ "fields": [
+  {
+   "name": "FOLDERRSN",
+   "alias": "FOLDERRSN",
+   "type": "esriFieldTypeInteger"
+  },
+  {
+   "name": "APPLICATION_NUMBER",
+   "alias": "APPLICATION_NUMBER",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "FOLDERTYPE",
+   "alias": "FOLDERTYPE",
+   "type": "esriFieldTypeString",
+   "length": 4
+  },
+  {
+   "name": "FOLDERTYPE_DESC",
+   "alias": "FOLDERTYPE_DESC",
+   "type": "esriFieldTypeString",
+   "length": 200
+  },
+  {
+   "name": "STATUS_DESC",
+   "alias": "STATUS_DESC",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "SUBMIT_DATE",
+   "alias": "SUBMIT_DATE",
+   "type": "esriFieldTypeDate",
+   "length": 8
+  },
+  {
+   "name": "LATEST_MILESTONE",
+   "alias": "LATEST_MILESTONE",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "LATEST_MILESTONE_DATE",
+   "alias": "LATEST_MILESTONE_DATE",
+   "type": "esriFieldTypeDate",
+   "length": 8
+  },
+  {
+   "name": "FOLDERDESCRIPTION",
+   "alias": "FOLDERDESCRIPTION",
+   "type": "esriFieldTypeString",
+   "length": 4000
+  },
+  {
+   "name": "FULL_ADDRESS",
+   "alias": "FULL_ADDRESS",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "AIC_URL",
+   "alias": "AIC_URL",
+   "type": "esriFieldTypeString",
+   "length": 300
+  },
+  {
+   "name": "LONGITUDE",
+   "alias": "LONGITUDE",
+   "type": "esriFieldTypeDouble"
+  },
+  {
+   "name": "LATITUDE",
+   "alias": "LATITUDE",
+   "type": "esriFieldTypeDouble"
+  }
+ ],
+ "exceededTransferLimit": true,
+ "features": [
+  {
+   "attributes": {
+    "FOLDERRSN": 1680655,
+    "APPLICATION_NUMBER": "06111098NNY10OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "Community Consultation Meeting Scheduled",
+    "LATEST_MILESTONE_DATE": 1380513600000,
+    "FOLDERDESCRIPTION": "This application has been revised from 6-storey midrise buildings and 7 blocks of 3-storey townhouses (1.78x density) to 12 blocks of 3-storey townhouses (1.12x density), totalling 25,853 square metres of GFA, 164 units 216 underground parking spaces for residents and 32 visitor parking spaces (10 in garages and 22 at grade), on a new 16.5-metre wide public right-of-way. The application is currently under appeal at the OMB (Case No. PL170585).",
+    "FULL_ADDRESS": "219 WILMINGTON AVE",
+    "AIC_URL": "http://app.toronto.ca/AIC/index.do?folderRsn=Zq%2BLUpsTieiAaJWPdedjGQ%3D%3D",
+    "LONGITUDE": -79.456616818,
+    "LATITUDE": 43.763175852
+   },
+   "geometry": {
+    "x": -79.45661682167564,
+    "y": 43.76317585273969
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2163689,
+    "APPLICATION_NUMBER": "08165227ESC43OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Under Review",
+    "SUBMIT_DATE": 1714017600000,
+    "LATEST_MILESTONE": "City Council Decision Made",
+    "LATEST_MILESTONE_DATE": 1256616000000,
+    "FOLDERDESCRIPTION": "To permit a 10-storey, mixed use development comprised of 273.7 square metres (2,946 square feet) of commercial uses on the ground floor and 70 residential dwelling units on the upper floors.  The proposed residential dwellings consist of bachelor, one bedroom and two bedroom units.  ",
+    "FULL_ADDRESS": "4111 LAWRENCE AVE E",
+    "AIC_URL": null,
+    "LONGITUDE": -79.1945982562,
+    "LATITUDE": 43.766326563
+   },
+   "geometry": {
+    "x": -79.19459507444184,
+    "y": 43.766317957044244
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2170889,
+    "APPLICATION_NUMBER": "08171665STE20OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "Application Circulated",
+    "LATEST_MILESTONE_DATE": -2208988800000,
+    "FOLDERDESCRIPTION": "rezoning and site plan approval for the demolition of an existing four storey office building and construction of 9 storey mixed use building with ground floor conmmercial  and 26 residential units above complete with two storeys of parking below grade.",
+    "FULL_ADDRESS": "10 PRINCE ARTHUR AVE",
+    "AIC_URL": null,
+    "LONGITUDE": -79.395629689,
+    "LATITUDE": 43.669946523
+   },
+   "geometry": {
+    "x": -79.39562968341752,
+    "y": 43.66994652853058
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2176477,
+    "APPLICATION_NUMBER": "08176491ESC38OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "City Council Decision Made",
+    "LATEST_MILESTONE_DATE": 1319515200000,
+    "FOLDERDESCRIPTION": "The original application proposed a zoning by-law amendment and sought rental housing demolition and replacement approval to permit the redevelopment of the site with a total of 886 residential units ranging in buildings from 10 to 32 storeys in height, ground floor retail and a public parkette.  The second submission proposed the demolition of the two existing apartment buildings and the redevelopment of the site with a total of 842 residential units.  This included 33 stacked townhouses on the east side of the site, plus three buildings, one of which would contain ground floor retail, would range in height from 12 to 28 storeys and would contain 663 condominium units.  A public park fronting Brimorton Drive is also proposed.  The 141 rental units would be replaced with 146 rental units in a new 16 storey building.  This revised submission reduces the building heights of the two buildings fronting Markham Road from 28 storeys to 24 storeys, which reduces the number of units in these two buildings from 553 to 473.  The revised rental replacement building will provide 29 three bedroom units and will also provide five, family oriented, grade accessible units located on the ground floor.  As a result of the changes, the overall unit count has been reduced to 762 dwelling units.",
+    "FULL_ADDRESS": "1-2 MEADOWGLEN PL",
+    "AIC_URL": null,
+    "LONGITUDE": -79.229512188,
+    "LATITUDE": 43.774729513
+   },
+   "geometry": {
+    "x": -79.22951219353287,
+    "y": 43.774729519484886
+   }
+  }
+ ]
+}

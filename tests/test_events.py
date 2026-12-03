@@ -15,7 +15,8 @@ def kinds(events):
 def test_kinds_are_fixed():
     assert KINDS == ("tracking_started", "source_unavailable", "tile_added", "no_longer_listed",
                      "tile_link_moved", "tile_file_changed", "file_no_longer_served", "file_served_again",
-                     "release_published", "release_replaced")
+                     "release_published", "release_replaced", "application_added", "application_status_changed",
+                     "application_no_longer_listed")
 
 
 def test_first_index_makes_no_events():

@@ -12,9 +12,11 @@ export interface TwEvent {
 const FORMAT: Record<string, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
 const SOURCE: Record<string, string> = {
   tile_index: 'City tile index', tile_files: 'City file server', massing_releases: 'City massing releases',
+  applications: 'City applications map', lots: 'City property boundaries',
 };
 const SOURCE_SHORT: Record<string, string> = {
   tile_index: 'tile index', tile_files: 'tile files', massing_releases: 'massing releases',
+  applications: 'applications', lots: 'property boundaries',
 };
 
 const fmt = (e: TwEvent) => FORMAT[String((e.after ?? e.before ?? {}).format ?? '')] ?? 'Tile';
@@ -43,6 +45,14 @@ export function eventTitle(e: TwEvent): string {
       return `${e.subject} published`;
     case 'release_replaced':
       return `${e.subject}: file replaced by the City`;
+    case 'application_added': {
+      const address = String(e.after?.address ?? '');
+      return address ? `${e.subject}: new application at ${address}` : `${e.subject}: new application`;
+    }
+    case 'application_status_changed':
+      return `${e.subject}: status changed, ${String(e.before?.status ?? '?')} → ${String(e.after?.status ?? '?')}`;
+    case 'application_no_longer_listed':
+      return `${e.subject}: no longer listed by the City`;
     default:
       return `${e.subject}: ${e.kind}`;
   }
@@ -51,6 +61,10 @@ export function eventTitle(e: TwEvent): string {
 /** Where an event's title links: its tile on the map, the methods page for a release, nothing for an outage. */
 export function eventHref(e: TwEvent): string | null {
   if (e.kind === 'tracking_started' || e.kind === 'source_unavailable') return null;
+  if (e.kind.startsWith('application_')) {
+    const at = (e.after ?? e.before)?.at;
+    return typeof at === 'string' && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?,\d+(\.\d+)?$/.test(at) ? `/?at=${at}` : null;
+  }
   if (e.kind === 'release_published' || e.kind === 'release_replaced' || / release$/.test(e.subject)) return '/methods/';
   return `/?tile=${encodeURIComponent(e.subject)}`;
 }

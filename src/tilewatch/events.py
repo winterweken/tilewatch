@@ -2,13 +2,15 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from tilewatch.sources.applications import Application
 from tilewatch.sources.massing import ReleaseResource
 from tilewatch.sources.tile_files import FileObs
 from tilewatch.sources.tile_index import TileRecord
 
 KINDS = ("tracking_started", "source_unavailable", "tile_added", "no_longer_listed",
          "tile_link_moved", "tile_file_changed", "file_no_longer_served", "file_served_again",
-         "release_published", "release_replaced")
+         "release_published", "release_replaced", "application_added", "application_status_changed",
+         "application_no_longer_listed")
 
 
 @dataclass
@@ -105,4 +107,47 @@ def diff_releases(prev: dict[str, dict] | None, cur: list[ReleaseResource]) -> l
         if p is not None and p["listed"] and (p["ckan_last_modified"] != iso(r.last_modified) or p["size"] != r.size):
             out.append(Event("release_replaced", release_subject(year), _entry(p["ckan_last_modified"], p["size"]),
                              _entry(iso(r.last_modified), r.size)))
+    return out
+
+
+def app_at(points) -> str | None:
+    """A map link's place for an application: its first point, at street zoom."""
+    if not points:
+        return None
+    lon, lat = points[0]
+    return f"{lon:.6f},{lat:.6f},17"
+
+
+def _app_view(record: dict, group: str) -> dict:
+    return {"status": record["status_desc"], "group": group, "address": record["address"],
+            "at": app_at(record["points"])}
+
+
+def diff_applications(prev: dict[int, dict] | None, cur: dict[int, tuple[Application, str]]) -> list[Event]:
+    """Applications added (or listed again), whose status group changed, or no longer listed. None: first run.
+
+    prev maps rsn to the stored {"record", "status_group", "listed"}; cur maps rsn to (application, group). A label
+    change within one group is not an event.
+    """
+    if prev is None:
+        return []
+    out = []
+    for rsn in sorted(cur):
+        a, g = cur[rsn]
+        p = prev.get(rsn)
+        if p is None or not p["listed"]:
+            out.append(Event("application_added", a.number, None, _app_view(a.as_record(), g),
+                             "" if p is None else "Listed again by the City."))
+    for rsn in sorted(cur):
+        a, g = cur[rsn]
+        p = prev.get(rsn)
+        if p is not None and p["listed"] and p["status_group"] != g:
+            out.append(Event("application_status_changed", a.number, _app_view(p["record"], p["status_group"]),
+                             _app_view(a.as_record(), g)))
+    for rsn in sorted(prev.keys() - cur.keys()):
+        p = prev[rsn]
+        if p["listed"]:
+            out.append(Event("application_no_longer_listed", p["record"]["number"],
+                             _app_view(p["record"], p["status_group"]), None,
+                             "The City's applications map no longer lists this application."))
     return out

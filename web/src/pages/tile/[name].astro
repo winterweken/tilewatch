@@ -5,7 +5,8 @@ import Tag from '../../components/Tag.astro';
 import { loadJson } from '../../lib/data';
 import { eventTitle, type TwEvent } from '../../lib/events';
 import {
-  day, fileDateLabel, heightLine, historyLine, megabytes, panelRows, verdictLine, type TileDetail,
+  comingLine, day, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteRow, sortSites, verdictLine,
+  type TileDetail,
 } from '../../components/map/panel';
 
 export function getStaticPaths() {
@@ -16,6 +17,8 @@ export function getStaticPaths() {
 type Pair = { old: string; new: string; added: number; reshaped: number; removed: number };
 const { name } = Astro.params;
 const tile = loadJson<TileDetail & { events: TwEvent[]; pairs?: Pair[] }>(`tiles/${name}.json`);
+const sites = sortSites(tile.sites ?? []);
+const coming = comingLine(sites);
 const cutFrom = (e: string | null) => (e ? (e === 'pre-2016' ? 'before 2016' : `${e} release`) : '—');
 ---
 <BaseLayout title={`Tile ${name}`} description={`What the City's ${name} massing tile files really are, and what changed since.`}>
@@ -44,6 +47,20 @@ const cutFrom = (e: string | null) => (e ? (e === 'pre-2016' ? 'before 2016' : `
   <section class="tw-tile__section">
     <h2>Footprint changes in this tile</h2>
     <ReleaseChart pairs={tile.pairs ?? []} caption={`Footprints added, reshaped and removed in ${name}, release by release`} />
+  </section>
+  <section class="tw-tile__section" id="sites">
+    <h2>Development applications</h2>
+    {coming && <p class="tw-tile__verdict">{coming}</p>}
+    {sites.length ? (
+      <ul class="tw-sites">
+        {sites.map((x) => {
+          const href = siteHref(x);
+          return <li class="tw-sites__row"><span>{href ? <a href={href}>{siteRow(x)}</a> : siteRow(x)}</span>
+            <span class="tw-sites__numbers">{x.numbers.join(', ')}</span></li>;
+        })}
+      </ul>
+    ) : <p>No open applications are placed in this tile.</p>}
+    <p class="tw-tile__note">Blocks are rough envelopes from the lot and the stated height, not the proposed design. <a href="/methods/#developments">How they are made</a>.</p>
   </section>
   <section class="tw-tile__section">
     <h2>Changes seen</h2>

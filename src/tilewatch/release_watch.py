@@ -11,14 +11,16 @@ import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
+import shapely
+
 from tilewatch import config
-from tilewatch.compare import METHOD_VERSION, Release, compare, load_release, tile_counts
+from tilewatch.compare import METHOD_VERSION, Release, changed_geoms, compare, load_release, tile_counts
 from tilewatch.events import Event, diff_releases, iso
 from tilewatch.observe import _finish, _start, latest_index, write_event
-from tilewatch.releases import RELEASES
+from tilewatch.releases import RELEASES, release_dates
 from tilewatch.sources import SourceUnavailable
 from tilewatch.sources.massing import ReleaseResource, download_release, fetch_releases
 from tilewatch.sources.tile_index import TileRecord
@@ -42,6 +44,12 @@ def tiles_hash(tiles: dict[str, TileRecord]) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+@dataclass
+class PairOutput:
+    counts: dict[str, dict[str, int]]
+    changes: list[tuple[str, bytes]]  # (class, WKB in EPSG:3857), from compare.changed_geoms
+
+
 class _Comparer:
     """Loads each release at most once per run and keeps at most two in memory (walk the years in order)."""
 
@@ -58,7 +66,8 @@ class _Comparer:
     def __call__(self, old_zip: Path, new_zip: Path, old: str, new: str, tiles: dict[str, dict]):
         a = self._get(old, old_zip)
         b = self._get(new, new_zip)
-        return tile_counts(a, b, compare(a, b), tiles)
+        r = compare(a, b)
+        return PairOutput(tile_counts(a, b, r, tiles), changed_geoms(a, b, r))
 
 
 def _tx(conn: sqlite3.Connection, fn: Callable[[], None]) -> None:
@@ -183,8 +192,8 @@ def _compute_pairs(conn, now, raw_dir: Path, compare_pair_fn, errors: list[str])
                 METHOD_VERSION, shas[old], shas[new], th):
             continue
         try:
-            counts = compare_pair_fn(old_zip, new_zip, old, new, outlines)
-            _tx(conn, lambda old=old, new=new, counts=counts: _store_pair(conn, now, old, new, shas, th, counts))
+            out = compare_pair_fn(old_zip, new_zip, old, new, outlines)
+            _tx(conn, lambda old=old, new=new, out=out: _store_pair(conn, now, old, new, shas, th, out))
         except Exception as e:  # noqa: BLE001 — a crash here must not stop the tile watch or the build
             errors.append(f"{old}→{new}: {e!r}")
             continue
@@ -192,8 +201,9 @@ def _compute_pairs(conn, now, raw_dir: Path, compare_pair_fn, errors: list[str])
     return computed
 
 
-def _store_pair(conn, now, old: str, new: str, shas: dict, th: str, counts: dict[str, dict[str, int]]) -> None:
-    conn.execute("DELETE FROM pairs WHERE old=? AND new=?", (old, new))
+def _store_pair(conn, now, old: str, new: str, shas: dict, th: str, out: PairOutput) -> None:
+    counts = out.counts
+    conn.execute("DELETE FROM pairs WHERE old=? AND new=?", (old, new))  # cascades to pair_tiles and pair_changes
     conn.execute("INSERT INTO pairs (old, new, method, old_sha256, new_sha256, tiles_hash, computed_at) "
                  "VALUES (?,?,?,?,?,?,?)", (old, new, METHOD_VERSION, shas[old], shas[new], th, iso(now)))
     for tile, c in counts.items():
@@ -203,3 +213,14 @@ def _store_pair(conn, now, old: str, new: str, shas: dict, th: str, counts: dict
             (old, new, tile, c["polygons_old"], c["polygons_new"], c["same"], c["reshaped"], c["added"],
              c["removed"], c["height_changed"], c["max_zeroed"], c["src_relabel"], c["surf_zeroed"],
              c["msl_zeroed"]))
+    conn.executemany("INSERT INTO pair_changes (old, new, class, geom) VALUES (?,?,?,?)",
+                     [(old, new, cls, wkb) for cls, wkb in out.changes])
+
+
+def pair_changes(conn: sqlite3.Connection, published_after: date) -> list[tuple[str, str, shapely.Geometry]]:
+    """(release year, class, EPSG:3857 geometry) for every stored change whose pair's newer release was published
+    after the given date."""
+    dates = release_dates(conn)
+    rows = conn.execute("SELECT new, class, geom FROM pair_changes ORDER BY rowid").fetchall()
+    return [(r["new"], r["class"], shapely.from_wkb(r["geom"])) for r in rows
+            if r["new"] in dates and dates[r["new"]] > published_after]

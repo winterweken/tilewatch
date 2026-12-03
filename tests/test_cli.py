@@ -1,9 +1,24 @@
 import fcntl
 import json
 
+import pytest
+
 from tilewatch import cli
 from tilewatch.config import Paths
 from tilewatch.sources import SourceUnavailable
+
+
+@pytest.fixture(autouse=True)
+def offline_developments(monkeypatch):
+    """Keep every CLI test off the City's servers: the applications, lots and developments steps are faked unless a
+    test sets its own."""
+    from tilewatch.developments.build import DevResult
+    from tilewatch.developments.store import AppRunResult
+    from tilewatch.sources.lots import LotsResult
+
+    monkeypatch.setattr(cli, "run_applications", lambda *a, **kw: AppRunResult(False, 0, 0, False))
+    monkeypatch.setattr(cli, "refresh_lots", lambda *a, **kw: LotsResult("failed", "offline"))
+    monkeypatch.setattr(cli, "build_developments", lambda *a, **kw: DevResult("no_lots"))
 
 
 def test_lock_refuses_second_run(tmp_path, capsys):
@@ -94,4 +109,52 @@ def test_run_builds_massing_and_survives_its_failure(tmp_path, monkeypatch, caps
     out = capsys.readouterr()
     assert "massing FAILED" in out.out
     assert "tilewatch: massing: RuntimeError: unexpected" in out.err
+    assert (tmp_path / "out" / "summary.json").exists()
+
+
+def test_cli_run_order(tmp_path, monkeypatch, capsys):
+    from tilewatch.developments.build import DevResult
+    from tilewatch.developments.store import AppRunResult
+    from tilewatch.massing_tiles import MassingResult
+    from tilewatch.sources.lots import LotsResult
+
+    def index_down(client):
+        raise SourceUnavailable("tile index: HTTP 503")
+
+    def ckan_down(client, **kw):
+        raise SourceUnavailable("massing releases: HTTP 503")
+
+    seen = {}
+    monkeypatch.setattr(cli, "fetch_index", index_down)
+    monkeypatch.setattr(cli, "fetch_releases", ckan_down)
+    monkeypatch.setattr(cli, "build_massing", lambda *a, **kw: MassingResult("unchanged", "2025"))
+    monkeypatch.setattr(cli, "run_applications", lambda conn, client, now: AppRunResult(True, 3, 15483, True))
+
+    def lots(conn, client, now, raw_dir):
+        seen["lots_dir"] = raw_dir
+        return LotsResult("current")
+
+    def dev(conn, lots_path, work_parent, out_dir, now):
+        seen["work_parent"] = work_parent
+        return DevResult("built", 4210, None)
+
+    monkeypatch.setattr(cli, "refresh_lots", lots)
+    monkeypatch.setattr(cli, "build_developments", dev)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    lines = ["releases FAILED", "massing unchanged: 2025", "applications ok: 15483 rows, 3 events",
+             "lots current", "developments built: 4210 sites"]
+    positions = [out.index(x) for x in lines]
+    assert positions == sorted(positions)
+    assert seen == {"lots_dir": tmp_path / "raw" / "lots", "work_parent": tmp_path}
+
+    def crash(*a, **kw):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(cli, "build_developments", crash)
+    (tmp_path / "out" / "summary.json").unlink()
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    res = capsys.readouterr()
+    assert "developments FAILED: crashed" in res.out
+    assert "tilewatch: developments: RuntimeError: unexpected" in res.err
     assert (tmp_path / "out" / "summary.json").exists()
