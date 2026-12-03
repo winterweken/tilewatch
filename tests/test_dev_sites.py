@@ -33,7 +33,13 @@ def test_point_within_10_m_joins_nearest_else_not_placed():
 
 
 def test_merge_shared_lots_and_multi_lot_apps():
-    assert merge({10: {1, 2}, 20: {2}, 30: {3}}) == [({10, 20}, {1, 2}), ({30}, {3})]
+    assert merge({("a", 10): {1, 2}, ("a", 20): {2}, ("a", 30): {3}}) == [
+        ({("a", 10), ("a", 20)}, {1, 2}), ({("a", 30)}, {3})]
+
+
+def test_merge_applications_and_permits_together():
+    got = merge({("a", 10): {1}, ("p", "24 1 BLD"): {1, 2}, ("p", "24 2 BLD"): {5}})
+    assert got == [({("a", 10), ("p", "24 1 BLD")}, {1, 2}), ({("p", "24 2 BLD")}, {5})]
 
 
 def _ok_within(rect, shape):

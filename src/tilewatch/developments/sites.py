@@ -1,4 +1,4 @@
-"""Sites from application points and property lots: lot matching, merging, and the block rectangle.
+"""Sites from application and permit points and property lots: lot matching, merging, and the block rectangle.
 
 Everything is in Web Mercator (EPSG:3857); distances given in ground metres are scaled by 1/cos(latitude).
 """
@@ -45,9 +45,13 @@ def match_lots(points: np.ndarray, lots: Lots, near_m: float = NEAR_M) -> np.nda
     return out
 
 
-def merge(app_lots: dict[int, set[int]]) -> list[tuple[set[int], set[int]]]:
-    """Connected components of applications that share lots: (application rsns, lot indexes), by smallest rsn."""
-    parent: dict[tuple[str, int], tuple[str, int]] = {}
+Owner = tuple[str, int | str]  # ("a", rsn) for an application, ("p", number) for a permit
+
+
+def merge(owner_lots: dict[Owner, set[int]]) -> list[tuple[set[Owner], set[int]]]:
+    """Connected components of owners (applications and permits) that share lots: (owners, lot indexes), by smallest
+    owner."""
+    parent: dict[tuple, tuple] = {}
 
     def find(x):
         while parent.setdefault(x, x) != x:
@@ -55,14 +59,14 @@ def merge(app_lots: dict[int, set[int]]) -> list[tuple[set[int], set[int]]]:
             x = parent[x]
         return x
 
-    for rsn, lot_set in app_lots.items():
-        find(("a", rsn))
+    for owner, lot_set in owner_lots.items():
+        find(("o", owner))
         for lot in lot_set:
-            parent[find(("l", lot))] = find(("a", rsn))
-    groups: dict[tuple[str, int], tuple[set[int], set[int]]] = {}
+            parent[find(("l", lot))] = find(("o", owner))
+    groups: dict[tuple, tuple[set[Owner], set[int]]] = {}
     for node in list(parent):
-        apps, lot_set = groups.setdefault(find(node), (set(), set()))
-        (apps if node[0] == "a" else lot_set).add(node[1])
+        owners, lot_set = groups.setdefault(find(node), (set(), set()))
+        (owners if node[0] == "o" else lot_set).add(node[1])
     return sorted((g for g in groups.values() if g[0]), key=lambda g: min(g[0]))
 
 

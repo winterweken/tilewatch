@@ -134,7 +134,7 @@ def test_cli_run_order(tmp_path, monkeypatch, capsys):
         seen["lots_dir"] = raw_dir
         return LotsResult("current")
 
-    def dev(conn, lots_path, work_parent, out_dir, now):
+    def dev(conn, lots_path, address_path, work_parent, out_dir, now):
         seen["work_parent"] = work_parent
         return DevResult("built", 4210, None)
 

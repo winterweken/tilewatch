@@ -13,6 +13,7 @@ from tilewatch.export import export
 from tilewatch.massing_tiles import build_massing
 from tilewatch.observe import backfill, run_observe
 from tilewatch.release_watch import run_releases
+from tilewatch.sources.address_points import current_address_path
 from tilewatch.sources.lots import current_lots_path, refresh_lots
 from tilewatch.sources.massing import fetch_releases
 from tilewatch.sources.tile_files import head_many, make_client
@@ -78,7 +79,8 @@ def main(argv: list[str] | None = None) -> int:
                       lambda r: f"applications {'ok' if r.ok else 'FAILED'}: {r.applications} rows, {r.events} events")
                 _step("lots", lambda: refresh_lots(conn, client, now, paths.raw / "lots"), lambda r: f"lots {r.status}")
                 _step("developments",
-                      lambda: build_developments(conn, current_lots_path(conn), paths.home, args.out, now),
+                      lambda: build_developments(conn, current_lots_path(conn), current_address_path(conn), paths.home,
+                                                 args.out, now),
                       lambda r: f"developments {r.status}: {r.sites} sites")
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)
