@@ -24,6 +24,8 @@ CKAN_HOST = "ckan0.cf.opendata.inter.prod-toronto.ca"
 CKAN_PACKAGE_URL = f"https://{CKAN_HOST}/api/3/action/package_show?id=3d-massing"
 _NAME = re.compile(r"^3DMassingShapefile_(\d{4})_WGS84\.zip$")
 DOWNLOAD_TIMEOUT = httpx.Timeout(config.TIMEOUT_S, read=60.0)
+# A release zip is ~80–100 MB; a download past this (or past the catalogue size) is cut off, not stored.
+MAX_DOWNLOAD_BYTES = 500_000_000
 
 
 @dataclass(frozen=True)
@@ -85,8 +87,9 @@ def fetch_releases(client: httpx.Client, sleep: Callable[[float], None] = time.s
             year = m.group(1)
             if year in out:
                 raise SourceUnavailable(f"massing releases: {year} listed twice")
-            if urlsplit(res["url"]).hostname != CKAN_HOST:
-                raise SourceUnavailable(f"massing releases: {year} is served from another host")
+            parts = urlsplit(res["url"])
+            if parts.scheme != "https" or parts.netloc != CKAN_HOST:
+                raise SourceUnavailable(f"massing releases: {year} is not served over https from {CKAN_HOST}")
             size = res.get("size")
             out[year] = ReleaseResource(year, res["id"], res["url"], _when(res["last_modified"]),
                                         int(size) if size is not None else None)
@@ -125,11 +128,14 @@ def _download_to(client, r: ReleaseResource, tmp: Path, sleep) -> tuple[str, int
                     if resp.status_code < 500 and resp.status_code != 429:
                         break
                     continue
+                limit = r.size if r.size is not None else MAX_DOWNLOAD_BYTES
                 with open(tmp, "wb") as f:
                     for chunk in resp.iter_bytes():
+                        size += len(chunk)
+                        if size > limit:
+                            raise SourceUnavailable(f"{r.year} release download: more than {limit} bytes")
                         f.write(chunk)
                         digest.update(chunk)
-                        size += len(chunk)
         except httpx.HTTPError as e:
             error = type(e).__name__
             continue

@@ -117,3 +117,37 @@ def test_download_does_not_follow_redirects(tmp_path):
     with pytest.raises(SourceUnavailable):
         download_release(client_for(lambda r: httpx.Response(302, headers={"Location": "https://x/"})),
                          _resource(None), dest, sleep=no_sleep)
+
+
+def test_http_or_odd_netloc_is_unavailable():
+    for url in ("http://ckan0.cf.opendata.inter.prod-toronto.ca/x.zip",
+                "https://user@ckan0.cf.opendata.inter.prod-toronto.ca/x.zip",
+                "https://ckan0.cf.opendata.inter.prod-toronto.ca:8443/x.zip"):
+        def odd(d, url=url):
+            d["result"]["resources"][2]["url"] = url
+
+        with pytest.raises(SourceUnavailable):
+            fetch_releases(client_for(package(odd)), sleep=no_sleep)
+
+
+def test_download_stops_once_past_the_expected_size(tmp_path, monkeypatch):
+    import tilewatch.sources.massing as m
+
+    served = []
+
+    def endless():
+        for _ in range(1000):
+            served.append(1)
+            yield b"x" * 1000
+
+    dest = tmp_path / "massing" / "2023.zip"
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=endless())), _resource(5000), dest,
+                         sleep=no_sleep)
+    assert len(served) < 20 and not dest.exists()
+    monkeypatch.setattr(m, "MAX_DOWNLOAD_BYTES", 3000)
+    served.clear()
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=endless())), _resource(None), dest,
+                         sleep=no_sleep)
+    assert len(served) < 20
