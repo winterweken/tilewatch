@@ -15,11 +15,11 @@ _LISTS = {
                    "Notice Prepared", "Prepare Notice", "Inactive", "Amend Drft Plan App"),
     APPROVED: ("Council Approved", "OMB Approved", "Approved", "Approved with Conditions", "NOAC Issued",
                "Draft Plan Approved", "Final Approval Completed", "Conditional Consent", "OMB Partially Approved",
-               "Decision Issued", "Await Expiry Date"),
+               "Decision Issued", "Await Expiry Date", "Approved w/Conditions at Council"),
     APPEALED: ("OMB Appeal", "TLAB Appeal", "Appeal Received", "Appeal Received by TLAB", "Appeal Received by C of A",
                "Appeal Decision Pending", "Appealed", "Review of Decision Requested", "Motion Decision",
                "Appeal Dismissed"),
-    LEFT_OUT: ("Refused", "OMB Refused", "Closed", "Withdrawn", "Application Withdrawn"),
+    LEFT_OUT: ("Refused", "OMB Refused", "Closed", "Closed - Dormant", "Withdrawn", "Application Withdrawn"),
 }
 _BY_LABEL = {label.casefold(): g for g, labels in _LISTS.items() for label in labels}
 # Highest first: the site takes the status of its highest-ranked open application.

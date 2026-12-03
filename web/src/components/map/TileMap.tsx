@@ -14,6 +14,10 @@ import {
   type MassingInfo,
 } from './massing';
 import TilePanel from './TilePanel';
+import {
+  atParam, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr,
+  type DevInfo,
+} from './developments';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
 
@@ -67,6 +71,46 @@ function colourExpr(mode: Mode, format: Format, editions: string[], latest: stri
   return ['match', ['get', field], ...pairs, resolveColour('var(--strong)', tokens)] as ExpressionSpecification;
 }
 
+const DEV_LAYERS = ['dev-dots', 'dev-blocks', 'dev-outline'] as const;
+
+function el(tag: string, text: string, className?: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+
+/** The site popup, built from text nodes only: nothing from the data is ever parsed as HTML. */
+function sitePopupContent(props: Record<string, unknown>): HTMLElement {
+  const s = siteLines(props);
+  const box = el('div', '', 'tw-site');
+  box.appendChild(el('p', s.heading, 'tw-site__status'));
+  for (const line of s.lines) box.appendChild(el('p', line, 'tw-site__line'));
+  for (const a of s.apps) {
+    const app = el('section', '', 'tw-site__app');
+    app.appendChild(el('p', a.heading, 'tw-site__number'));
+    for (const t of [a.status, a.dates, a.address]) if (t) app.appendChild(el('p', t, 'tw-site__line'));
+    if (a.description) {
+      const d = el('p', a.short, 'tw-site__desc');
+      app.appendChild(d);
+      if (a.short !== a.description) {
+        const more = el('button', 'more', 'tw-site__more') as HTMLButtonElement;
+        more.type = 'button';
+        more.addEventListener('click', () => { d.textContent = a.description; more.remove(); });
+        app.appendChild(more);
+      }
+    }
+    const link = el('a', a.linkText, 'tw-site__link') as HTMLAnchorElement;
+    link.href = a.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    app.appendChild(link);
+    box.appendChild(app);
+  }
+  if (s.crossref) box.appendChild(el('p', s.crossref, 'tw-site__crossref'));
+  return box;
+}
+
 export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -91,6 +135,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const massingOnRef = useRef(true);
   massingOnRef.current = massingOn;
   const [tilted, setTilted] = useState(false);
+  const [dev, setDev] = useState<DevInfo | null>(null);
+  const devRef = useRef<DevInfo | null>(null);
+  const [devOn, setDevOn] = useState(true);
+  const devOnRef = useRef(true);
+  devOnRef.current = devOn;
+  const [cofaOn, setCofaOn] = useState(false);
+  const cofaOnRef = useRef(false);
+  cofaOnRef.current = cofaOn;
   const popupRef = useRef<Popup | null>(null);
 
   // The sidecar fetch and style.load race; whichever finishes last adds the layer, and this applies the current toggles.
@@ -106,13 +158,50 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           'fill-extrusion-height': ['coalesce', ['get', 'avg_height'], 0],
           'fill-extrusion-color': heightColourExpr(tokens),
           'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], MASSING_MIN, 0, MASSING_FULL, 0.9],
-        } }, 'tile-line');
+        } }, map.getLayer('dev-dots') ? 'dev-dots' : 'tile-line');
     }
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
     // Tile colours sit under the buildings: halve them from z14 up while the buildings are shown.
     map.setPaintProperty('tile-fill', 'fill-opacity', tileFillOpacity(on));
   }, []);
+
+  // Same race as the massing: the sidecar fetch or style.load, whichever is last, adds the layers once.
+  const syncDev = useCallback((map: MlMap) => {
+    if (!devRef.current || !map.getLayer('tile-line')) return;
+    if (!map.getSource('developments')) {
+      const tokens = readTokens();
+      const colour = statusColourExpr(tokens);
+      map.addSource('developments', { type: 'vector',
+        url: `pmtiles://${new URL('/data/developments.pmtiles', window.location.href).href}`,
+        attribution: 'City of Toronto development applications and property boundaries, OGL – Toronto' });
+      map.addLayer({ id: 'dev-dots', type: 'circle', source: 'developments', 'source-layer': 'dots', maxzoom: DEV_BLOCK_MIN,
+        paint: { 'circle-color': colour, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 12.9, 6],
+          'circle-stroke-color': tokens.night, 'circle-stroke-width': 1 } }, 'tile-line');
+      map.addLayer({ id: 'dev-blocks', type: 'fill-extrusion', source: 'developments', 'source-layer': 'blocks',
+        minzoom: DEV_BLOCK_MIN,
+        paint: { 'fill-extrusion-height': ['coalesce', ['get', 'height'], 3.2], 'fill-extrusion-color': colour,
+          'fill-extrusion-opacity': 1 } }, 'tile-line');
+      map.addLayer({ id: 'dev-outline', type: 'line', source: 'developments', 'source-layer': 'blocks', minzoom: DEV_BLOCK_MIN,
+        paint: { 'line-color': tokens.night, 'line-width': 1 } }, 'tile-line');
+    }
+    for (const id of DEV_LAYERS) {
+      map.setLayoutProperty(id, 'visibility', devOnRef.current ? 'visible' : 'none');
+      map.setFilter(id, devFilter(cofaOnRef.current));
+    }
+  }, []);
+
+  useEffect(() => {
+    fetch('/data/developments.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: unknown) => {
+        if (!devAvailable(d)) return;
+        devRef.current = d;
+        setDev(d);
+        if (mapRef.current) syncDev(mapRef.current);
+      })
+      .catch(() => {});
+  }, [syncDev]);
 
   useEffect(() => {
     fetch('/data/massing.json', { cache: 'no-store' })
@@ -215,11 +304,25 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         paint: { 'line-color': tokens.lime, 'line-width': 2.5 } });
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
       syncMassing(map);
-      if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, true);
+      syncDev(map);
+      const at = atParam(window.location.search);
+      if (at) map.jumpTo({ center: [at.lon, at.lat], zoom: at.zoom });
+      if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, !at);
     });
     map.on('click', (e) => {
       popupRef.current?.remove();
       popupRef.current = null;
+      if (devRef.current && devOnRef.current && map.getLayer('dev-blocks')) {
+        const layer = map.getZoom() >= DEV_BLOCK_MIN ? 'dev-blocks' : 'dev-dots';
+        const site = map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
+        if (site) {
+          const popup = new Popup({ closeButton: true, maxWidth: '320px', className: 'tw-building-popup tw-site-popup' })
+            .setLngLat(e.lngLat).setDOMContent(sitePopupContent(site.properties ?? {})).addTo(map);
+          popup.on('close', () => { if (popupRef.current === popup) popupRef.current = null; });
+          popupRef.current = popup;
+          return;
+        }
+      }
       const info = massingRef.current;
       if (info && massingOnRef.current && map.getZoom() >= MASSING_CLICK && map.getLayer('massing')) {
         const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
@@ -243,12 +346,18 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     });
     // Button state only; the easeTo effect skips when the pitch already matches, so a manual tilt stays put.
     map.on('pitchend', () => setTilted(map.getPitch() > 0));
-    for (const id of ['tile-fill', 'massing']) {
+    for (const id of ['tile-fill', 'massing', 'dev-blocks', 'dev-dots']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
     return () => { popupRef.current?.remove(); popupRef.current = null; resize.disconnect(); map.remove(); mapRef.current = null; };
-  }, [basemapUrl, editions, latest, select, syncMassing]);
+  }, [basemapUrl, editions, latest, select, syncMassing, syncDev]);
+
+  useEffect(() => {
+    if (mapRef.current) syncDev(mapRef.current);
+    popupRef.current?.remove();
+    popupRef.current = null;
+  }, [devOn, cofaOn, syncDev]);
 
   useEffect(() => {
     if (mapRef.current) syncMassing(mapRef.current);
@@ -308,10 +417,20 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           <button type="submit" className="ndy-btn ndy-btn--primary">Go</button>
         </form>
         {searchError && <p className="tw-pane__error" role="alert">{searchError}</p>}
-        {massing && (
+        {(massing || dev) && (
           <div className="tw-seg tw-seg--view" role="group" aria-label="Buildings">
-            <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={massingOn}
-              onClick={() => setMassingOn((v) => !v)}>Massing</button>
+            {massing && (
+              <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={massingOn}
+                onClick={() => setMassingOn((v) => !v)}>Massing</button>
+            )}
+            {dev && (
+              <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={devOn}
+                onClick={() => setDevOn((v) => !v)}>Developments</button>
+            )}
+            {dev && devOn && (
+              <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={cofaOn}
+                onClick={() => setCofaOn((v) => !v)}>Minor variances</button>
+            )}
             <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={tilted}
               onClick={() => setTilted((v) => !v)}>3D</button>
           </div>
@@ -349,6 +468,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               ))}
             </ul>
             <p className="tw-legend__unit">metres</p>
+          </>
+        )}
+        {dev && devOn && (
+          <>
+            <p className="tw-pane__kicker tw-legend__heading">Development applications</p>
+            <ul className="tw-legend">
+              {STATUS_ORDER.filter((st) => cofaOn || st !== 'cofa').map((st) => (
+                <li key={st}><span className="tw-swatch" style={{ background: `var(--${STATUS_TOKEN[st]})` }} aria-hidden="true" />
+                  <span>{STATUS_LABEL[st]}</span><span className="tw-legend__n">{dev.by_status[st] ?? 0}</span></li>
+              ))}
+            </ul>
           </>
         )}
       </section>

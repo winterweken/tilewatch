@@ -38,3 +38,10 @@ def test_site_status_precedence():
     assert s.site_status([s.COFA, s.UNDER_REVIEW]) == s.UNDER_REVIEW
     assert s.site_status([s.COFA, s.APPROVED]) == s.APPROVED
     assert s.site_status([s.COFA]) == s.COFA
+
+
+def test_labels_seen_in_the_live_data():
+    # Found on the first real run (December 2026): both were falling through to "under review".
+    assert s.group("Approved w/Conditions at Council", "OZ") == s.APPROVED
+    assert s.group("Closed - Dormant", "MV") == s.LEFT_OUT
+    assert s.is_known("Closed - Dormant") and s.is_known("Approved w/Conditions at Council")
