@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { editionColour, mixHex, resolveColour } from '../src/components/map/colours';
+import { editionColour, mixHex, resolveColour, TOKEN_NAMES } from '../src/components/map/colours';
 import { legendItems } from '../src/components/map/legend';
-import { comingLine, panelRows, rowLine, siteRow, sortSites, type SiteEntry } from '../src/components/map/panel';
+import { builtLine, comingLine, panelRows, rowLine, siteNumbers, siteRow, sortSites, type SiteEntry } from '../src/components/map/panel';
 
 const EDITIONS = ['pre-2016', '2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2025', 'unknown', null];
 
@@ -211,6 +211,28 @@ describe('comingLine', () => {
   });
 });
 
+describe('permits in the tile lists', () => {
+  it('counts coming from the export, not just C of A', () => {
+    expect(comingLine([site({ status: 'recently_built', built: true, coming: false })])).toBeNull();
+    expect(comingLine([site({ status: 'under_construction', coming: true })])).toBe('Changes coming: 1 site');
+  });
+  it('counts built since release', () => {
+    expect(builtLine([site()])).toBeNull();
+    expect(builtLine([site({ built: true }), site({ built: true, coming: true })])).toBe('Built since release: 2 sites');
+  });
+  it('labels a permit site and lists its permit numbers first', () => {
+    const x = site({ status: 'under_construction', numbers: ['N1'], permits: ['22 1 BLD'], address: '' });
+    expect(siteRow(x)).toBe('22 1 BLD · Under construction · 35 m stated');
+    expect(siteNumbers(x)).toEqual(['22 1 BLD', 'N1']);
+    expect(siteNumbers(site())).toEqual(['N1']);
+  });
+  it('sorts the physical stages first', () => {
+    const order = sortSites([site({ site_id: 1, status: 'appealed' }), site({ site_id: 2, status: 'recently_built' }),
+      site({ site_id: 3, status: 'under_construction' })]).map((x) => x.site_id);
+    expect(order).toEqual([3, 2, 1]);
+  });
+});
+
 describe('siteRow', () => {
   it('reads address, status and height with its source', () => {
     expect(siteRow(site())).toBe('123 Front St W · Under review · 35 m stated');
@@ -231,5 +253,24 @@ describe('sortSites', () => {
       site({ site_id: 5, status: 'appealed' }),
     ]).map((x) => x.site_id);
     expect(order).toEqual([5, 4, 3, 2, 1]);
+  });
+});
+
+describe('map tokens', () => {
+  it('finds every map token in the design system', () => {
+    const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
+    for (const t of TOKEN_NAMES) expect(css).toContain(`--${t}:`);
+  });
+});
+
+describe('tile features for the map', () => {
+  it('keep the badge counts when the file facts are flattened', async () => {
+    const { flatten } = await import('../src/components/map/tiles');
+    const fc = { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const, geometry: null as never,
+      properties: { name: '52K', skp: { edition: '2025', verdict: 'current' }, dwg: { edition: null }, coming: 3, built: 1 } }] };
+    expect(flatten(fc).features[0].properties).toEqual({ name: '52K', skp_edition: '2025', dwg_edition: 'unknown',
+      skp_verdict: 'current', dwg_verdict: 'unknown', coming: 3, built: 1 });
+    const old = { ...fc, features: [{ ...fc.features[0], properties: { name: '52K', skp: { edition: null }, dwg: { edition: null } } }] };
+    expect(flatten(old).features[0].properties).toMatchObject({ coming: 0, built: 0 });
   });
 });

@@ -24,6 +24,30 @@ describe('eventTitle', () => {
   });
 });
 
+describe('permit events', () => {
+  it('names each permit kind', () => {
+    const at = { after: { address: '10 FRONT ST W', status: 'Inspection', work: 'New Building', stage: 'under_construction' } };
+    expect(eventTitle(ev('permit_issued', '22 123456 BLD', at))).toBe('22 123456 BLD: permit issued at 10 FRONT ST W');
+    expect(eventTitle(ev('permit_completed', '22 123456 BLD', at))).toBe('22 123456 BLD: building completed at 10 FRONT ST W');
+    expect(eventTitle(ev('permit_no_longer_listed', '22 123456 BLD', { before: at.after })))
+      .toBe('22 123456 BLD: permit no longer listed by the City');
+    expect(eventTitle(ev('site_in_release', '22 123456 BLD', { after: { year: '2027', address: '10 FRONT ST W' } })))
+      .toBe('10 FRONT ST W: now in the 2027 massing release');
+    expect(eventTitle(ev('source_unavailable', 'permits'))).toBe('City building permits unavailable');
+    expect(eventTitle(ev('source_unavailable', 'address_points'))).toBe('City address points unavailable');
+  });
+  it('never links a permit number as if it were a tile', () => {
+    for (const k of ['permit_issued', 'permit_completed', 'permit_no_longer_listed', 'site_in_release']) {
+      expect(eventHref(ev(k, '22 123456 BLD', { after: { address: 'x' } }))).toBeNull();
+    }
+    expect(eventHref(ev('permit_issued', '22 1 BLD', { after: { at: '-79.383000,43.653000,17' } }))).toBe('/?at=-79.383000,43.653000,17');
+  });
+  it('names the new sources when they are old', () => {
+    expect(staleNotice({ stale_sources: ['permits', 'address_points'] }))
+      .toBe('Some City data is more than 48 hours old: building permits, address points. Showing the last good data.');
+  });
+});
+
 describe('groupByDay', () => {
   it('groups by Toronto date, newest first, keeping order', () => {
     const groups = groupByDay([

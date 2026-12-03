@@ -8,6 +8,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
+import { flatten } from './tiles';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
 import {
   buildingLines, heightColourExpr, heightKey, MASSING_CLICK, MASSING_FULL, MASSING_MIN, massingAvailable, tileFillOpacity,
@@ -15,7 +16,7 @@ import {
 } from './massing';
 import TilePanel from './TilePanel';
 import {
-  atParam, BADGE_MIN, comingBadges, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr,
+  atParam, BADGE_MIN, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
   type DevInfo,
 } from './developments';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
@@ -46,22 +47,6 @@ function boundsOf(geometry: GeoJSON.Geometry): LngLatBoundsLike {
   return b;
 }
 
-/** Nested file facts flattened into top-level properties: MapLibre expressions cannot read nested objects. */
-function flatten(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
-  return {
-    ...fc,
-    features: fc.features.map((f) => {
-      type File = { edition: string | null; verdict?: Verdict | null };
-      const p = f.properties as { name: string; skp: File; dwg: File };
-      return { ...f, id: undefined, properties: {
-        name: p.name,
-        skp_edition: p.skp.edition ?? 'unknown', dwg_edition: p.dwg.edition ?? 'unknown',
-        skp_verdict: p.skp.verdict ?? 'unknown', dwg_verdict: p.dwg.verdict ?? 'unknown',
-      } };
-    }),
-  };
-}
-
 function colourExpr(mode: Mode, format: Format, editions: string[], latest: string,
   tokens: Record<string, string>): ExpressionSpecification {
   const pairs = mode === 'verdict'
@@ -86,7 +71,7 @@ function sitePopupContent(props: Record<string, unknown>): HTMLElement {
   const box = el('div', '', 'tw-site');
   box.appendChild(el('p', s.heading, 'tw-site__status'));
   for (const line of s.lines) box.appendChild(el('p', line, 'tw-site__line'));
-  for (const a of s.apps) {
+  for (const a of [...s.permits, ...s.apps]) {
     const app = el('section', '', 'tw-site__app');
     app.appendChild(el('p', a.heading, 'tw-site__number'));
     for (const t of [a.status, a.dates, a.address]) if (t) app.appendChild(el('p', t, 'tw-site__line'));
@@ -113,6 +98,23 @@ function sitePopupContent(props: Record<string, unknown>): HTMLElement {
 
 export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLElement>(null);
+
+  // The legend fills the space under the summary pane, whose height changes with its text and with the toggle row
+  // wrapping; it reads the pane's bottom edge from --tw-head-bottom instead of assuming a height.
+  useEffect(() => {
+    const pane = head.current;
+    const root = shell.current;
+    if (!pane || !root) return;
+    const sync = () => root.style.setProperty('--tw-head-bottom',
+      `${Math.round(pane.getBoundingClientRect().bottom - root.getBoundingClientRect().top)}px`);
+    const ro = new ResizeObserver(sync);
+    ro.observe(pane);
+    ro.observe(root);
+    sync();
+    return () => ro.disconnect();
+  }, []);
   const mapRef = useRef<MlMap | null>(null);
   const tilesRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const [format, setFormat] = useState<Format>('skp');
@@ -145,18 +147,22 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   cofaOnRef.current = cofaOn;
   const badgesRef = useRef<Marker[] | null>(null);
 
-  // "Changes coming" counts on tiles: DOM markers, since the map style has no glyphs for text layers.
+  // "Changes coming" and "built since release" counts on tiles: DOM markers, since the map style has no glyphs for text
+  // layers. A built badge sits just below the coming badge on the same tile.
   const syncBadges = useCallback((map: MlMap) => {
     if (!devRef.current || !tilesRef.current) return;
     if (!badgesRef.current) {
-      badgesRef.current = comingBadges(tilesRef.current).map((b) => {
+      const marker = (b: { name: string; count: number; lon: number; lat: number }, built: boolean) => {
         const el = document.createElement('span');
-        el.className = 'tw-badge';
+        el.className = built ? 'tw-badge tw-badge--built' : 'tw-badge';
         el.textContent = String(b.count);
         el.setAttribute('aria-hidden', 'true');
-        el.title = `${b.name}: ${b.count} ${b.count === 1 ? 'site' : 'sites'} coming`;
-        return new Marker({ element: el }).setLngLat([b.lon, b.lat]).addTo(map);
-      });
+        const sites = b.count === 1 ? 'site' : 'sites';
+        el.title = built ? `${b.name}: ${b.count} ${sites} built since the last massing release` : `${b.name}: ${b.count} ${sites} coming`;
+        return new Marker({ element: el, offset: built ? [0, 26] : [0, 0] }).setLngLat([b.lon, b.lat]).addTo(map);
+      };
+      badgesRef.current = [...tileBadges(tilesRef.current, 'coming').map((b) => marker(b, false)),
+        ...tileBadges(tilesRef.current, 'built').map((b) => marker(b, true))];
     }
     const show = devOnRef.current && map.getZoom() >= BADGE_MIN;
     for (const m of badgesRef.current) m.getElement().style.display = show ? '' : 'none';
@@ -419,9 +425,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
 
   const counts = byVerdict;
   return (
-    <div className="tw-map">
+    <div ref={shell} className="tw-map">
       <div ref={box} className="tw-map__canvas" role="region" aria-label="Map of the City's 3D Massing tiles" />
-      <section className="tw-pane tw-pane--head ndy-glass-text" aria-label="Summary">
+      <section ref={head} className="tw-pane tw-pane--head ndy-glass-text" aria-label="Summary">
         <p className="tw-pane__kicker">City of Toronto · 3D Massing tiles</p>
         <h1 className="tw-pane__title">{summary.tiles} tiles in the “{summary.folder}” folder</h1>
         <p className="tw-pane__text tw-pane__counts">
@@ -495,7 +501,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         )}
         {dev && devOn && (
           <>
-            <p className="tw-pane__kicker tw-legend__heading">Development applications</p>
+            <p className="tw-pane__kicker tw-legend__heading">Developments</p>
             <ul className="tw-legend">
               {STATUS_ORDER.filter((st) => cofaOn || st !== 'cofa').map((st) => (
                 <li key={st}><span className="tw-swatch" style={{ background: `var(--${STATUS_TOKEN[st]})` }} aria-hidden="true" />

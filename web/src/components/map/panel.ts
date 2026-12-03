@@ -41,6 +41,10 @@ export interface SiteEntry {
   address: string;
   at: string;
   crossref: Crossref;
+  /** Permit numbers and the two badges (absent in a sites file from before permits). */
+  permits?: string[];
+  built?: boolean;
+  coming?: boolean;
 }
 /** `sites` is absent in data exported before the development applications. */
 export interface TileDetail {
@@ -118,10 +122,22 @@ export function heightLine(s: Since): string | null {
   return parts.length ? `Also since then: ${parts.join(', ')}` : null;
 }
 
-/** The tile's "changes coming" line. Minor variances and consents are not counted, as on the map's badge. */
+/** The tile's "changes coming" line: open applications other than minor variances and consents, and permits under
+ *  construction, as on the map's badge. A sites file from before permits has no `coming`: its non-C of A sites count. */
 export function comingLine(sites: SiteEntry[]): string | null {
-  const n = sites.filter((x) => !x.cofa).length;
+  const n = sites.filter((x) => x.coming ?? !x.cofa).length;
   return n ? `Changes coming: ${plural(n, 'site', 'sites')}` : null;
+}
+
+/** The tile's "built since release" line: sites with a recently built permit not yet in a massing release. */
+export function builtLine(sites: SiteEntry[]): string | null {
+  const n = sites.filter((x) => x.built).length;
+  return n ? `Built since release: ${plural(n, 'site', 'sites')}` : null;
+}
+
+/** Permit numbers first, then application numbers. */
+export function siteNumbers(x: SiteEntry): string[] {
+  return [...(x.permits ?? []), ...x.numbers];
 }
 
 /** A height never stands without its source: "35 m stated", "176 m from 55 storeys", or "height not stated". */
@@ -136,7 +152,7 @@ function heightShort(x: SiteEntry): string {
 
 /** One site in a tile's list: where, how far along, how tall, and whether the massing changed there since. */
 export function siteRow(x: SiteEntry): string {
-  const parts = [x.address || x.numbers[0] || `Site ${x.site_id}`, STATUS_LABEL[x.status] ?? x.status, heightShort(x)];
+  const parts = [x.address || siteNumbers(x)[0] || `Site ${x.site_id}`, STATUS_LABEL[x.status] ?? x.status, heightShort(x)];
   if (x.crossref?.releases?.length) parts.push('massing changed');
   return parts.join(' · ');
 }
@@ -146,7 +162,8 @@ export function siteHref(x: SiteEntry): string | null {
   return /^-?\d+(\.\d+)?,-?\d+(\.\d+)?,\d+(\.\d+)?$/.test(x.at) ? `/?at=${x.at}` : null;
 }
 
-/** Most contested first (appealed, under review, approved), minor variances last; taller first within a status. */
+/** Physical stages first (under construction, recently built), then the most contested applications, minor variances
+ *  last; taller first within a status. */
 export function sortSites(sites: SiteEntry[]): SiteEntry[] {
   const rank = (x: SiteEntry) => { const i = STATUS_ORDER.indexOf(x.status); return i < 0 ? STATUS_ORDER.length : i; };
   return [...sites].sort((a, b) => rank(a) - rank(b) || b.height - a.height || a.site_id - b.site_id);
