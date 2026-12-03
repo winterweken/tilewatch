@@ -96,10 +96,16 @@ def test_block_and_point_and_tile(conn):
     assert -79.5 < lon < -79.3 and 43.6 < lat < 43.7
 
 
-def _pair(conn, old, new, published, cls, geom):
+def _release(conn, year, published):
     conn.execute("INSERT OR IGNORE INTO releases (year, published, resource_id, url, ckan_last_modified, listed, "
-                 "first_seen) VALUES (?,?,?,?,?,1,'x')", (new, published, "r", "u", published))
-    conn.execute("INSERT OR IGNORE INTO pairs VALUES (?,?,3,'a','b','t','x')", (old, new))
+                 "first_seen, file_sha256) VALUES (?,?,?,?,?,1,'x',?)", (year, published, "r", "u", published, "sha" + year))
+
+
+def _pair(conn, old, new, published, cls, geom):
+    from tilewatch.releases import RELEASES
+    _release(conn, old, RELEASES[old].isoformat())
+    _release(conn, new, published)
+    conn.execute("INSERT OR IGNORE INTO pairs VALUES (?,?,3,?,?,'t','x')", (old, new, "sha" + old, "sha" + new))
     conn.execute("INSERT INTO pair_changes VALUES (?,?,?,?)", (old, new, cls, shapely.to_wkb(geom)))
 
 
@@ -287,8 +293,7 @@ def test_tile_sites_without_a_build_is_empty(conn, tmp_path):
 def test_crossref_pending_when_the_latest_release_is_not_compared_yet(conn):
     # Final review: "no changes (checked against 2025)" must not be claimed when the 2023→2025 pair never ran.
     _pair(conn, "2022", "2023", "2023-12-08", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
-    conn.execute("INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, listed, first_seen) "
-                 "VALUES ('2025','2025-12-02','r','u','2025-12-02',1,'x')")
+    _release(conn, "2025", "2025-12-02")
     store(conn, app(1, submitted=date(2024, 5, 1)))
     assert sites_from(conn, LOTS, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
                                                                 "pending": "2025"}
@@ -320,3 +325,36 @@ def test_layers_have_their_own_zooms_and_nothing_is_thinned(conn, tmp_path):
     assert seen["dots"][0]["tippecanoe"] == {"maxzoom": 12}
     argv = seen["argv"]
     assert "-r1" in argv and not any("drop" in a for a in argv)
+
+
+
+def test_crossref_pending_when_an_earlier_pair_is_missing(conn):
+    # PR review: the 2023→2025 pair alone must not stand for a check of an application submitted before 2023.
+    _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
+    _release(conn, "2022", "2022-11-01")
+    store(conn, app(1, submitted=date(2023, 1, 1)), app(2, at=(220, 20), submitted=date(2024, 5, 1)))
+    a, b = sites_from(conn, LOTS, TODAY).sites
+    assert a.crossref == {"checked_against": None, "releases": [], "pending": "2023"}
+    assert b.crossref == {"checked_against": "2025", "releases": []}
+
+
+def test_crossref_pending_when_a_release_was_replaced(conn):
+    # PR review: a pair cut from an earlier copy of a release is not a check of the current one.
+    _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 5, Y0 + 5, X0 + 15, Y0 + 15))
+    conn.execute("UPDATE releases SET file_sha256='sha2025-new' WHERE year='2025'")
+    store(conn, app(1, submitted=date(2024, 5, 1)))
+    assert sites_from(conn, LOTS, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
+                                                                "pending": "2025"}
+
+
+def test_sites_file_follows_a_tile_index_change(conn, tmp_path, monkeypatch):
+    # PR review: a site moving to another tile changes no block, but its tile must still change in the sites file.
+    store(conn, app(1))
+    fake = Fake()
+    _build(conn, tmp_path, fake)
+    assert sorted(build.tile_sites(conn, tmp_path / "out")) == [OUTSIDE]
+    monkeypatch.setattr(build, "latest_index", lambda c: {"48N": type("T", (), {"outline": {
+        "type": "Polygon", "coordinates": [[list(lonlat(-10, -10)), list(lonlat(100, -10)), list(lonlat(100, 60)),
+                                            list(lonlat(-10, 60)), list(lonlat(-10, -10))]]}})()})
+    assert _build(conn, tmp_path, fake).status == "built"
+    assert sorted(build.tile_sites(conn, tmp_path / "out")) == ["48N"]

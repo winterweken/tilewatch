@@ -1,5 +1,6 @@
 """Sites → blocks: status, height and its source, the massing cross-reference, and the developments tile file."""
 import hashlib
+import itertools
 import json
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from tilewatch.events import iso
 from tilewatch.observe import latest_index
 from tilewatch.publish import clear_leftovers, commit_pair, stage_json, stderr_tail
 from tilewatch.release_watch import pair_changes
-from tilewatch.releases import latest_release, release_dates
+from tilewatch.releases import known_years, release_dates
 from tilewatch.sources.applications import Application
 from tilewatch.sources.lots import Lots, read_lots
 
@@ -87,33 +88,40 @@ def _summary(a: Application) -> dict:
 
 
 class _Changes:
-    """The stored pair changes, queried by shape and filtered by the release's publish date."""
+    """The stored pair changes, queried by shape and filtered by the release's publish date.
+
+    Only pairs that still describe the releases on disk count (current method, both releases' current file hashes),
+    the same rule the export uses for verdicts. A site whose chain of later pairs has a gap is "pending", never "no
+    changes"."""
 
     def __init__(self, conn):
         self.dates = release_dates(conn)
-        rows = pair_changes(conn, date.min)
+        self.chain = list(itertools.pairwise(known_years(conn)))
+        self.valid = {(r["old"], r["new"]) for r in conn.execute(
+            "SELECT p.old, p.new FROM pairs p JOIN releases a ON a.year = p.old JOIN releases b ON b.year = p.new "
+            "WHERE p.method = ? AND p.old_sha256 = a.file_sha256 AND p.new_sha256 = b.file_sha256",
+            (METHOD_VERSION,))}
+        valid_new = {new for _, new in self.valid}
+        rows = [r for r in pair_changes(conn, date.min) if r[0] in valid_new]
         self.years = np.array([y for y, _, _ in rows], dtype=object)
         self.classes = np.array([c for _, c, _ in rows], dtype=object)
         self.tree = shapely.STRtree(np.array([g for _, _, g in rows], dtype=object))
-        self.latest = latest_release(conn)
-        # The cross-reference is only a check once the pair ending at the latest release is stored at this method.
-        self.compared = conn.execute("SELECT 1 FROM pairs WHERE new=? AND method=?",
-                                     (self.latest, METHOD_VERSION)).fetchone() is not None
 
     def crossref(self, shape: shapely.Geometry, submitted: date | None) -> dict:
         after = submitted or date.min
-        latest_date = self.dates.get(self.latest)
-        if latest_date is None or latest_date <= after:
+        needed = [(a, b) for a, b in self.chain if self.dates.get(b, date.min) > after]
+        if not needed:
             return {"checked_against": None, "releases": []}
-        if not self.compared:
-            return {"checked_against": None, "releases": [], "pending": self.latest}
+        missing = [b for a, b in needed if (a, b) not in self.valid]
+        if missing:
+            return {"checked_against": None, "releases": [], "pending": missing[0]}
         hits = self.tree.query(shape, predicate="intersects") if len(self.years) else np.array([], dtype=int)
         by_year: dict[str, dict[str, int]] = {}
         for i in hits:
             y = self.years[i]
             if self.dates.get(y, date.min) > after:
                 by_year.setdefault(y, dict.fromkeys(CLASSES, 0))[self.classes[i]] += 1
-        return {"checked_against": self.latest,
+        return {"checked_against": needed[-1][1],
                 "releases": [{"year": y, **by_year[y]} for y in sorted(by_year)]}
 
 
@@ -225,7 +233,9 @@ def build_developments(conn, lots_path: Path | None, work_parent: Path, out_dir:
         r = sites_from(conn, read_fn(lots_path), now.astimezone(TORONTO).date())
         blocks, dots = zip(*(_features(s) for s in r.sites), strict=True) if r.sites else ((), ())
         blocks, dots = sorted(blocks), sorted(dots)
-        sha = hashlib.sha256("\n".join([*blocks, "--", *dots]).encode()).hexdigest()
+        # Each site's tile is in the hash too: a tile-index change can move a site without changing its block.
+        tiles = sorted(f"{x.site_id}:{x.tile}" for x in r.sites)
+        sha = hashlib.sha256("\n".join([*blocks, "--", *dots, "--", *tiles]).encode()).hexdigest()
         old = _read_json(sidecar)
         if (isinstance(old, dict) and old.get("version") == TILE_VERSION and old.get("content_sha256") == sha
                 and pmtiles.exists() and sites_json.exists()):
