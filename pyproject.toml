@@ -25,6 +25,7 @@ packages = ["src/tilewatch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["golden: needs the real 2023 and 2025 releases"]
 
 [tool.ruff]
 line-length = 110
