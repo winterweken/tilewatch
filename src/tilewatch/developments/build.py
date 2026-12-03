@@ -192,7 +192,8 @@ def _sidecar(r: SitesResult, sha: str, built_at: str) -> dict:
     return {"version": TILE_VERSION, "content_sha256": sha, "built_at": built_at, "sites": len(r.sites),
             "by_status": by_status, "with_massing_changes": sum(1 for s in r.sites if s.crossref["releases"]),
             "not_placed": r.not_placed, "outside_grid": r.outside_grid, "hidden_expired": r.hidden_expired,
-            "unknown_labels": r.unknown_labels}
+            "unknown_labels": r.unknown_labels, "status_lists": status.lists(),
+            "cofa_types": sorted(status.COFA_TYPES)}
 
 
 def _read_json(path: Path):

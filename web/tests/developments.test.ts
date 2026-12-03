@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOKEN_NAMES } from '../src/components/map/colours';
 import {
-  atParam, crossrefLine, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN,
+  atParam, BADGE_MIN, comingBadges, crossrefLine, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN,
   statusColourExpr,
 } from '../src/components/map/developments';
 
@@ -65,7 +65,7 @@ describe('siteLines', () => {
     const s = siteLines({ status: 'under_review', height: 35, height_src: 'stated: 35 m', height_from: '12 345678 STE',
       apps: JSON.stringify(apps), crossref: JSON.stringify({ checked_against: null, releases: [] }) });
     expect(s.heading).toBe('Under review');
-    expect(s.lines).toEqual(['Height 35 m (stated: 35 m, from 12 345678 STE)']);
+    expect(s.lines).toEqual(['Height 35 m (stated: 35 m, in 12 345678 STE)']);
     expect(s.apps).toHaveLength(1);
     const a = s.apps[0];
     expect(a.heading).toBe('12 345678 STE 10 OZ · Rezoning');
@@ -104,5 +104,24 @@ describe('atParam', () => {
     expect(atParam('?at=-79.383,51,17')).toBeNull();
     expect(atParam('?at=-79.383,39.9,17')).toBeNull();
     expect(atParam('?at=10,43.6,17')).toBeNull();
+  });
+});
+
+describe('comingBadges', () => {
+  const poly = (x0: number, y0: number) => ({ type: 'Polygon' as const,
+    coordinates: [[[x0, y0], [x0 + 0.02, y0], [x0 + 0.02, y0 + 0.01], [x0, y0 + 0.01], [x0, y0]]] });
+  it('puts a count at the centre of each tile with something coming', () => {
+    const fc = { type: 'FeatureCollection' as const, features: [
+      { type: 'Feature' as const, geometry: poly(-79.4, 43.6), properties: { name: '48N', coming: 3 } },
+      { type: 'Feature' as const, geometry: poly(-79.3, 43.7), properties: { name: '49N', coming: 0 } },
+      { type: 'Feature' as const, geometry: poly(-79.2, 43.7), properties: { name: '50N' } },
+    ] };
+    const [b, ...rest] = comingBadges(fc);
+    expect(rest).toEqual([]);
+    expect(b.name).toBe('48N');
+    expect(b.count).toBe(3);
+    expect(b.lon).toBeCloseTo(-79.39);
+    expect(b.lat).toBeCloseTo(43.605);
+    expect(BADGE_MIN).toBe(11);
   });
 });

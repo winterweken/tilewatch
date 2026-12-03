@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
 import {
-  day, detailFor, fileDateLabel, heightLine, historyLine, megabytes, panelRows, verdictLine, type TileDetail,
+  comingLine, day, detailFor, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteRow, sortSites, verdictLine,
+  type TileDetail,
 } from './panel';
+
+const PANEL_SITES = 10;
 
 interface Props { name: string; detail: TileDetail | null; onClose: () => void }
 
@@ -39,6 +42,23 @@ export default function TilePanel({ name, detail: fetched, onClose }: Props) {
               {r.file.present && <a className="tw-link" href={r.file.url} rel="noopener">Download from the City ({r.format})</a>}
             </section>
           ))}
+          {detail.sites && detail.sites.length > 0 && (
+            <section className="tw-file">
+              <h3 className="tw-pane__kicker">Development applications</h3>
+              {comingLine(detail.sites) && <p className="tw-pane__verdict">{comingLine(detail.sites)}</p>}
+              <ul className="tw-panel__sites">
+                {sortSites(detail.sites).slice(0, PANEL_SITES).map((x) => {
+                  const href = siteHref(x);
+                  return <li key={x.site_id}>{href ? <a href={href}>{siteRow(x)}</a> : siteRow(x)}</li>;
+                })}
+              </ul>
+              {detail.sites.length > PANEL_SITES && (
+                <a className="tw-link" href={`/tile/${encodeURIComponent(name)}/#sites`}>
+                  and {detail.sites.length - PANEL_SITES} more
+                </a>
+              )}
+            </section>
+          )}
           <a className="tw-link" href={`/tile/${encodeURIComponent(name)}/`}>Tile page →</a>
           <section className="tw-file">
             <h3 className="tw-pane__kicker">Changes seen</h3>

@@ -22,6 +22,13 @@ _LISTS = {
     LEFT_OUT: ("Refused", "OMB Refused", "Closed", "Closed - Dormant", "Withdrawn", "Application Withdrawn"),
 }
 _BY_LABEL = {label.casefold(): g for g, labels in _LISTS.items() for label in labels}
+
+
+def lists() -> dict[str, list[str]]:
+    """The status lists by group, for the methods page (written into developments.json)."""
+    return {g: list(labels) for g, labels in _LISTS.items()}
+
+
 # Highest first: the site takes the status of its highest-ranked open application.
 RANK = {APPEALED: 3, UNDER_REVIEW: 2, APPROVED: 1, COFA: 0}
 

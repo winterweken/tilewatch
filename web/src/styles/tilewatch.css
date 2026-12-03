@@ -80,7 +80,7 @@
 @layer tilewatch {
   /* The map and its glass panes. Panes hold body copy over the map, so they use glass-text (78%). */
   .tw-map { position: relative; height: 100dvh; color: var(--on-night); color-scheme: dark; --link: var(--on-ultra-2); }
-  .tw-link, .tw-panel__events a { text-decoration: underline; text-underline-offset: 3px; }
+  .tw-link, .tw-panel__events a, .tw-panel__sites a { text-decoration: underline; text-underline-offset: 3px; }
   .tw-map__canvas { width: 100%; height: 100%; background: var(--night); }
   .tw-pane { position: absolute; z-index: 10; border-radius: var(--radius-glass); padding: var(--space-5); }
   .tw-pane--head { top: 104px; left: 16px; width: min(400px, calc(100% - 32px)); }
@@ -118,7 +118,8 @@
   .tw-facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: 0; }
   .tw-facts dt { font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-facts dd { margin: 2px 0 0; font-family: var(--font-mono); font-size: 0.9375rem; color: var(--on-night); }
-  .tw-link, .tw-panel__events a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); }
+  .tw-link, .tw-panel__events a, .tw-panel__sites a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); }
+  .tw-panel__sites { list-style: none; margin: 0; padding: 0; font-size: 0.9375rem; }
   .tw-panel__events { list-style: none; margin: 0; padding: 0; font-size: 0.9375rem; }
   .tw-panel__events time { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-map .maplibregl-ctrl-attrib { font-size: 11px; }
@@ -166,3 +167,12 @@
 .tw-site__more:focus-visible, .tw-site__link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .tw-site__link { display: inline-flex; align-items: center; min-height: 44px; color: var(--lime); }
 .tw-site__crossref { margin-top: var(--space-2) !important; padding-top: var(--space-2); border-top: 1px solid var(--glass-dark-edge); color: var(--on-night-2); }
+
+/* "Changes coming" count on a tile: decorative (the tile panel says it in words), so clicks go to the tile. */
+.tw-badge { pointer-events: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; background: var(--ramp-3); color: var(--night); font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--night); }
+
+/* Tile page: one development site per row, its application numbers underneath. */
+.tw-sites { list-style: none; margin: 0; padding: 0; }
+.tw-sites__row { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.tw-sites__row a { display: inline-flex; align-items: center; min-height: 44px; }
+.tw-sites__numbers { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--fg-3); overflow-wrap: anywhere; }

@@ -11,3 +11,10 @@ export function dataRoot(): string {
 export function loadJson<T>(name: string): T {
   return JSON.parse(readFileSync(join(dataRoot(), name), 'utf8')) as T;
 }
+
+/** Like loadJson, but null when the file is not there yet (a layer the nightly run has not built). */
+export function loadOptionalJson<T>(name: string): T | null {
+  const path = join(dataRoot(), name);
+  if (!existsSync(path)) return null;
+  try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; }
+}

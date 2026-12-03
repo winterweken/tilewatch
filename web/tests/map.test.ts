@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editionColour, mixHex, resolveColour } from '../src/components/map/colours';
 import { legendItems } from '../src/components/map/legend';
-import { panelRows, rowLine } from '../src/components/map/panel';
+import { comingLine, panelRows, rowLine, siteRow, sortSites, type SiteEntry } from '../src/components/map/panel';
 
 const EDITIONS = ['pre-2016', '2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2025', 'unknown', null];
 
@@ -194,5 +194,38 @@ describe('massing', () => {
       .toEqual(['Average height 42.1 m', 'Max height 50.0 m', 'Height source: LiDAR', '2025 massing release']);
     expect(buildingLines({ avg_height: null, max_height: 0, height_src: '' }, '2025'))
       .toEqual(['Average height not given', 'Max height given as 0 in this release', 'Height source: not given', '2025 massing release']);
+  });
+});
+
+const site = (over: Partial<SiteEntry> = {}): SiteEntry => ({
+  site_id: 1, status: 'under_review', cofa: false, height: 35, height_src: 'stated: 35 m', numbers: ['N1'],
+  address: '123 Front St W', at: '-79.383000,43.653000,17', crossref: { checked_against: '2025', releases: [] }, ...over,
+});
+
+describe('comingLine', () => {
+  it('is null with nothing coming', () => expect(comingLine([])).toBeNull());
+  it('counts one site', () => expect(comingLine([site()])).toBe('Changes coming: 1 site'));
+  it('counts several and leaves out minor variances', () => {
+    expect(comingLine([site(), site(), site(), site({ cofa: true, status: 'cofa' })])).toBe('Changes coming: 3 sites');
+    expect(comingLine([site({ cofa: true, status: 'cofa' })])).toBeNull();
+  });
+});
+
+describe('siteRow', () => {
+  it('reads address, status and height', () => expect(siteRow(site())).toBe('123 Front St W · Under review · 35 m'));
+  it('flags massing changes', () => {
+    const s = site({ height: 3.2, crossref: { checked_against: '2025', releases: [{ year: '2025', added: 1, reshaped: 0, removed: 0 }] } });
+    expect(siteRow(s)).toBe('123 Front St W · Under review · 3.2 m · massing changed');
+  });
+});
+
+describe('sortSites', () => {
+  it('lists the most contested first, minor variances last, taller first within a status', () => {
+    const order = sortSites([
+      site({ site_id: 1, status: 'cofa', cofa: true, height: 90 }), site({ site_id: 2, status: 'approved' }),
+      site({ site_id: 3, status: 'under_review', height: 10 }), site({ site_id: 4, status: 'under_review', height: 50 }),
+      site({ site_id: 5, status: 'appealed' }),
+    ]).map((x) => x.site_id);
+    expect(order).toEqual([5, 4, 3, 2, 1]);
   });
 });

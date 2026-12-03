@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LngLatBounds, Map as MlMap, NavigationControl, Popup, addProtocol, setWorkerUrl,
+  LngLatBounds, Map as MlMap, Marker, NavigationControl, Popup, addProtocol, setWorkerUrl,
   type ExpressionSpecification, type LngLatBoundsLike,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -15,7 +15,7 @@ import {
 } from './massing';
 import TilePanel from './TilePanel';
 import {
-  atParam, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr,
+  atParam, BADGE_MIN, comingBadges, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr,
   type DevInfo,
 } from './developments';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
@@ -143,6 +143,24 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const [cofaOn, setCofaOn] = useState(false);
   const cofaOnRef = useRef(false);
   cofaOnRef.current = cofaOn;
+  const badgesRef = useRef<Marker[] | null>(null);
+
+  // "Changes coming" counts on tiles: DOM markers, since the map style has no glyphs for text layers.
+  const syncBadges = useCallback((map: MlMap) => {
+    if (!devRef.current || !tilesRef.current) return;
+    if (!badgesRef.current) {
+      badgesRef.current = comingBadges(tilesRef.current).map((b) => {
+        const el = document.createElement('span');
+        el.className = 'tw-badge';
+        el.textContent = String(b.count);
+        el.setAttribute('aria-hidden', 'true');
+        el.title = `${b.name}: ${b.count} ${b.count === 1 ? 'site' : 'sites'} coming`;
+        return new Marker({ element: el }).setLngLat([b.lon, b.lat]).addTo(map);
+      });
+    }
+    const show = devOnRef.current && map.getZoom() >= BADGE_MIN;
+    for (const m of badgesRef.current) m.getElement().style.display = show ? '' : 'none';
+  }, []);
   const popupRef = useRef<Popup | null>(null);
 
   // The sidecar fetch and style.load race; whichever finishes last adds the layer, and this applies the current toggles.
@@ -189,7 +207,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.setLayoutProperty(id, 'visibility', devOnRef.current ? 'visible' : 'none');
       map.setFilter(id, devFilter(cofaOnRef.current));
     }
-  }, []);
+    syncBadges(map);
+  }, [syncBadges]);
 
   useEffect(() => {
     fetch('/data/developments.json', { cache: 'no-store' })
@@ -345,13 +364,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       if (name) select(String(name));
     });
     // Button state only; the easeTo effect skips when the pitch already matches, so a manual tilt stays put.
+    map.on('zoomend', () => syncBadges(map));
     map.on('pitchend', () => setTilted(map.getPitch() > 0));
     for (const id of ['tile-fill', 'massing', 'dev-blocks', 'dev-dots']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
-    return () => { popupRef.current?.remove(); popupRef.current = null; resize.disconnect(); map.remove(); mapRef.current = null; };
-  }, [basemapUrl, editions, latest, select, syncMassing, syncDev]);
+    return () => {
+      popupRef.current?.remove(); popupRef.current = null; badgesRef.current = null;
+      resize.disconnect(); map.remove(); mapRef.current = null;
+    };
+  }, [basemapUrl, editions, latest, select, syncMassing, syncDev, syncBadges]);
 
   useEffect(() => {
     if (mapRef.current) syncDev(mapRef.current);

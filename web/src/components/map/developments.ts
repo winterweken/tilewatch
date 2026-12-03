@@ -13,6 +13,9 @@ export interface DevInfo {
   outside_grid: number;
   hidden_expired: number;
   unknown_labels: string[];
+  /** The status lists by group, and the application types counted as minor variances or consents. */
+  status_lists?: Record<string, string[]>;
+  cofa_types?: string[];
 }
 
 export const STATUS_ORDER = ['appealed', 'under_review', 'approved', 'cofa'] as const;
@@ -121,7 +124,7 @@ const metres = (h: number) => `${Number(h.toFixed(1))} m`;
 export function siteLines(props: Record<string, unknown>): { heading: string; lines: string[]; apps: AppLine[]; crossref: string } {
   const heading = isStatus(props.status) ? STATUS_LABEL[props.status] : 'Development site';
   const h = num(props.height);
-  const src = [str(props.height_src), props.height_from ? `from ${str(props.height_from)}` : ''].filter(Boolean).join(', ');
+  const src = [str(props.height_src), props.height_from ? `in ${str(props.height_from)}` : ''].filter(Boolean).join(', ');
   const lines = h === null ? [] : [`Height ${metres(h)}${src ? ` (${src})` : ''}`];
   const raw = parse(props.apps);
   const apps = Array.isArray(raw) ? raw.filter((a): a is Record<string, unknown> => !!a && typeof a === 'object').map(appLine) : [];
@@ -139,4 +142,26 @@ export function atParam(search: string): { lon: number; lat: number; zoom: numbe
   if (![lon, lat, zoom].every(Number.isFinite)) return null;
   if (lat < 40 || lat > 50 || lon < -90 || lon > -70) return null;
   return { lon, lat, zoom: Math.min(18, Math.max(10, zoom)) };
+}
+
+/** Tile badges ("changes coming") show from this zoom. */
+export const BADGE_MIN = 11;
+
+/** One badge per tile with sites coming, at the centre of the tile's bounding box. */
+interface BadgeSource { features: { geometry: unknown; properties?: Record<string, unknown> | null }[] }
+
+export function comingBadges(fc: BadgeSource): { name: string; count: number; lon: number; lat: number }[] {
+  const out: { name: string; count: number; lon: number; lat: number }[] = [];
+  for (const f of fc.features) {
+    const count = Number(f.properties?.coming ?? 0);
+    const coords = (f.geometry as { coordinates?: unknown } | null)?.coordinates;
+    if (!(count > 0) || !Array.isArray(coords)) continue;
+    const pts = coords.flat(3) as number[];
+    const xs = pts.filter((_, i) => i % 2 === 0);
+    const ys = pts.filter((_, i) => i % 2 === 1);
+    if (!xs.length) continue;
+    out.push({ name: String(f.properties?.name ?? ''), count,
+      lon: (Math.min(...xs) + Math.max(...xs)) / 2, lat: (Math.min(...ys) + Math.max(...ys)) / 2 });
+  }
+  return out;
 }

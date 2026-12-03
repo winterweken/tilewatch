@@ -188,6 +188,8 @@ def test_builds_then_skips_unchanged(conn, tmp_path):
     assert side["by_status"] == {"under_review": 0, "approved": 0, "appealed": 1, "cofa": 1}
     assert (side["with_massing_changes"], side["not_placed"], side["outside_grid"], side["hidden_expired"],
             side["unknown_labels"]) == (0, 0, 2, 1, [])
+    assert "Council Approved" in side["status_lists"]["approved"] and "Withdrawn" in side["status_lists"]["left_out"]
+    assert side["cofa_types"] == ["CO", "MV", "TLAB"]
     argv = fake.argv
     assert "-Z10" in argv and "-z16" in argv and "--maximum-tile-bytes=100000" in argv
     layers = [argv[i + 1].split(":", 1)[0] for i, a in enumerate(argv) if a == "-L"]
