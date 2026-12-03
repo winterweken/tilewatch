@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fetches (
@@ -43,6 +43,48 @@ CREATE TABLE IF NOT EXISTS events (
     before TEXT,
     after TEXT,
     note TEXT NOT NULL DEFAULT ''
+);
+-- v2: massing releases and the footprint comparison of consecutive ones (additive: v1 files gain these tables).
+CREATE TABLE IF NOT EXISTS releases (
+    year TEXT PRIMARY KEY,
+    published TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    ckan_last_modified TEXT NOT NULL,
+    size INTEGER,
+    listed INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL,
+    file_version TEXT,
+    file_sha256 TEXT,
+    polygons INTEGER
+);
+CREATE TABLE IF NOT EXISTS pairs (
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    method INTEGER NOT NULL,
+    old_sha256 TEXT NOT NULL,
+    new_sha256 TEXT NOT NULL,
+    tiles_hash TEXT NOT NULL,
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (old, new)
+);
+CREATE TABLE IF NOT EXISTS pair_tiles (
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    tile TEXT NOT NULL,
+    polygons_old INTEGER NOT NULL,
+    polygons_new INTEGER NOT NULL,
+    same INTEGER NOT NULL,
+    reshaped INTEGER NOT NULL,
+    added INTEGER NOT NULL,
+    removed INTEGER NOT NULL,
+    height_changed INTEGER NOT NULL,
+    max_zeroed INTEGER NOT NULL,
+    src_relabel INTEGER NOT NULL,
+    surf_zeroed INTEGER NOT NULL,
+    msl_zeroed INTEGER NOT NULL,
+    PRIMARY KEY (old, new, tile),
+    FOREIGN KEY (old, new) REFERENCES pairs (old, new) ON DELETE CASCADE
 );
 """
 

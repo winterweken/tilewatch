@@ -1,6 +1,7 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from tilewatch.releases import RELEASES, edition_of, folder_year
+from tilewatch import db
+from tilewatch.releases import RELEASES, edition_of, folder_year, latest_release, listed_years, release_dates
 
 
 def utc(*a):
@@ -39,3 +40,34 @@ def test_none_date():
 def test_folder_year():
     assert folder_year("https://opendata.toronto.ca/city.planning/3d-massing/2025/SketchUp/50G_NORTH3.skp") == 2025
     assert folder_year("https://example.com/x") is None
+
+
+def test_edition_uses_given_dates():
+    dates = {**RELEASES, "2026": date(2026, 12, 1)}
+    assert edition_of(utc(2026, 12, 3), dates) == "2026"
+    assert edition_of(utc(2026, 12, 3)) == "2025"
+
+
+def _release_row(conn, year, published, listed=1):
+    conn.execute(
+        "INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, size, listed, first_seen) "
+        "VALUES (?, ?, 'r', 'u', ?, 1, ?, '2026-12-01T09:00:00Z')", (year, published, published + "T00:00:00Z", listed))
+
+
+def test_release_dates_adds_new_year():
+    conn = db.connect(":memory:")
+    assert release_dates(conn) == RELEASES
+    _release_row(conn, "2026", "2026-12-01")
+    dates = release_dates(conn)
+    assert dates["2026"] == date(2026, 12, 1) and dates["2025"] == date(2025, 12, 2)
+
+
+def test_latest_release():
+    conn = db.connect(":memory:")
+    assert listed_years(conn) == sorted(RELEASES) and latest_release(conn) == "2025"
+    for y, d in RELEASES.items():
+        _release_row(conn, y, d.isoformat())
+    _release_row(conn, "2026", "2026-12-01")
+    assert latest_release(conn) == "2026"
+    conn.execute("UPDATE releases SET listed=0 WHERE year='2026'")
+    assert latest_release(conn) == "2025" and "2026" not in listed_years(conn)

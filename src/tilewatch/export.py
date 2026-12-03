@@ -9,7 +9,7 @@ from pathlib import Path
 from tilewatch import config
 from tilewatch.events import iso
 from tilewatch.observe import last_good_obs, latest_index, served_in
-from tilewatch.releases import edition_of, folder_year
+from tilewatch.releases import edition_of, folder_year, release_dates
 
 SOURCES = ("tile_index", "tile_files")
 MAX_EVENTS = 500
@@ -29,7 +29,7 @@ def _event(r: sqlite3.Row) -> dict:
             "after": json.loads(r["after"]) if r["after"] else None, "note": r["note"]}
 
 
-def _file_view(conn, tile: str, fmt: str, url: str) -> tuple[dict, list[dict]]:
+def _file_view(conn, tile: str, fmt: str, url: str, dates) -> tuple[dict, list[dict]]:
     o = last_good_obs(conn, tile, fmt)
     if o is not None and o.url != url:
         o = None  # the last good check was of an older link: it says nothing about the file at this one
@@ -40,7 +40,7 @@ def _file_view(conn, tile: str, fmt: str, url: str) -> tuple[dict, list[dict]]:
         "present": bool(o and o.present),
         "last_modified": iso(o.last_modified) if o else None,
         "size": o.size if o else None,
-        "edition": edition_of(o.last_modified) if o else None,
+        "edition": edition_of(o.last_modified, dates) if o else None,
         "served_in": [h["folder_year"] for h in history if h["same_as_current"]],
     }
     return view, history
@@ -60,11 +60,12 @@ def _status(conn, now: datetime) -> dict:
 def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     out_dir = Path(out_dir)
     tiles = latest_index(conn) or {}
+    dates = release_dates(conn)
     features, skp_ed, dwg_ed, folders = [], Counter(), Counter(), Counter()
     for name in sorted(tiles):
         t = tiles[name]
-        skp, skp_hist = _file_view(conn, name, "skp", t.skp_url)
-        dwg, dwg_hist = _file_view(conn, name, "dwg", t.dwg_url)
+        skp, skp_hist = _file_view(conn, name, "skp", t.skp_url, dates)
+        dwg, dwg_hist = _file_view(conn, name, "dwg", t.dwg_url, dates)
         folder = folder_year(t.skp_url)
         folders[folder] += 1
         skp_ed[skp["edition"] or "unknown"] += 1
