@@ -10,7 +10,8 @@ from tilewatch.sources.tile_index import TileRecord
 KINDS = ("tracking_started", "source_unavailable", "tile_added", "no_longer_listed",
          "tile_link_moved", "tile_file_changed", "file_no_longer_served", "file_served_again",
          "release_published", "release_replaced", "application_added", "application_status_changed",
-         "application_no_longer_listed")
+         "application_no_longer_listed", "permit_issued", "permit_completed", "permit_no_longer_listed",
+         "site_in_release")
 
 
 @dataclass
@@ -150,4 +151,30 @@ def diff_applications(prev: dict[int, dict] | None, cur: dict[int, tuple[Applica
             out.append(Event("application_no_longer_listed", p["record"]["number"],
                              _app_view(p["record"], p["status_group"]), None,
                              "The City's applications map no longer lists this application."))
+    return out
+
+
+DRAWN = ("under_construction", "recently_built")
+
+
+def diff_permits(prev: dict[str, dict], cur: dict[str, tuple[dict, str | None]]) -> list[Event]:
+    """Permits issued, completed, or no longer listed. Only permits with a drawn stage produce events.
+
+    prev maps number to the stored {"view", "stage", "listed"}; cur maps number to (view, stage). A view is the
+    small dict the changelog shows (address, status, work).
+    """
+    out = []
+    for n in sorted(cur):
+        view, st = cur[n]
+        p = prev.get(n)
+        before = p["stage"] if p is not None and p["listed"] else None
+        if st == before or st not in DRAWN:
+            continue
+        kind = "permit_issued" if st == "under_construction" else "permit_completed"
+        out.append(Event(kind, n, p["view"] if p is not None else None, view))
+    for n in sorted(prev.keys() - cur.keys()):
+        p = prev[n]
+        if p["listed"] and p["stage"] in DRAWN:
+            out.append(Event("permit_no_longer_listed", n, p["view"], None,
+                             "Neither City permit table lists this permit any more."))
     return out

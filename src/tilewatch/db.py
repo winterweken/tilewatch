@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fetches (
@@ -110,6 +110,30 @@ CREATE TABLE IF NOT EXISTS pair_changes (
     FOREIGN KEY (old, new) REFERENCES pairs (old, new) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS pair_changes_pair ON pair_changes (old, new);
+-- v4: building permits (base record per permit number), the work labels the City uses, the address point file.
+CREATE TABLE IF NOT EXISTS permits (
+    number TEXT PRIMARY KEY,
+    record TEXT NOT NULL,
+    stage TEXT,
+    built_once INTEGER NOT NULL DEFAULT 0,
+    in_release TEXT,
+    listed INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS permit_labels (
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    PRIMARY KEY (kind, value)
+);
+CREATE TABLE IF NOT EXISTS address_files (
+    id INTEGER PRIMARY KEY,
+    ckan_last_modified TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    downloaded_at TEXT NOT NULL
+);
 """
 
 
