@@ -6,8 +6,13 @@ import pytest
 
 from tilewatch import db
 from tilewatch.developments import permit_store
-from tilewatch.developments.permit_store import (current_permits, mark_in_release, run_permits, unknown_labels,
-                                                 watch_labels)
+from tilewatch.developments.permit_store import (
+    current_permits,
+    mark_in_release,
+    run_permits,
+    unknown_labels,
+    watch_labels,
+)
 from tilewatch.sources import SourceUnavailable
 from tilewatch.sources.permits import Permit
 

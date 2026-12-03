@@ -179,7 +179,7 @@ def mark_in_release(conn, now: datetime, moves: list[tuple[str, str, str]]) -> i
 
 def _labels_due(conn, now: datetime) -> bool:
     row = conn.execute("SELECT MAX(started_at) AS t FROM fetches WHERE source=? AND ok=1", (LABELS_SOURCE,)).fetchone()
-    return row["t"] is None or now - datetime.fromisoformat(row["t"].replace("Z", "+00:00")) >= LABELS_EVERY
+    return row["t"] is None or now - datetime.fromisoformat(row["t"]) >= LABELS_EVERY
 
 
 def _work_values(client: httpx.Client, resource_id: str, sleep) -> set[str]:
