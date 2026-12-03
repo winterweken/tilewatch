@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fetches (
@@ -86,6 +86,30 @@ CREATE TABLE IF NOT EXISTS pair_tiles (
     PRIMARY KEY (old, new, tile),
     FOREIGN KEY (old, new) REFERENCES pairs (old, new) ON DELETE CASCADE
 );
+-- v3: development applications, the property-lot file, and each pair's changed footprints (additive).
+CREATE TABLE IF NOT EXISTS applications (
+    rsn INTEGER PRIMARY KEY,
+    record TEXT NOT NULL,
+    status_group TEXT NOT NULL,
+    listed INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lot_files (
+    id INTEGER PRIMARY KEY,
+    ckan_last_modified TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    downloaded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pair_changes (
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    class TEXT NOT NULL CHECK (class IN ('added', 'reshaped', 'removed')),
+    geom BLOB NOT NULL,
+    FOREIGN KEY (old, new) REFERENCES pairs (old, new) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS pair_changes_pair ON pair_changes (old, new);
 """
 
 

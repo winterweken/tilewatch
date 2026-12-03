@@ -2,7 +2,8 @@ import sqlite3
 
 from tilewatch import db
 
-TABLES = {"fetches", "tiles", "file_obs", "events", "releases", "pairs", "pair_tiles"}
+TABLES = {"fetches", "tiles", "file_obs", "events", "releases", "pairs", "pair_tiles", "applications", "lot_files",
+          "pair_changes"}
 
 
 def _tables(conn):
@@ -12,14 +13,14 @@ def _tables(conn):
 def test_connect_creates_schema(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     assert TABLES <= _tables(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_connect_is_idempotent(tmp_path):
     db.connect(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
     assert TABLES <= _tables(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 V1_SCHEMA = """
@@ -38,5 +39,17 @@ def test_v1_database_migrates(tmp_path):
     old.close()
     conn = db.connect(tmp_path / "t.db")
     assert {"releases", "pairs", "pair_tiles"} <= _tables(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
     assert conn.execute("SELECT kind FROM events").fetchone()[0] == "tracking_started"
+
+
+def test_v2_database_migrates(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("DROP TABLE applications")
+    conn.execute("DROP TABLE lot_files")
+    conn.execute("DROP TABLE pair_changes")
+    conn.execute("PRAGMA user_version = 2")
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert {"applications", "lot_files", "pair_changes"} <= _tables(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3

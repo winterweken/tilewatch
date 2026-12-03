@@ -13,7 +13,7 @@ from tilewatch.observe import last_good_obs, latest_index, served_in
 from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
 from tilewatch.verdicts import FOOTPRINT, verdict
 
-SOURCES = ("tile_index", "tile_files", "massing_releases")
+SOURCES = ("tile_index", "tile_files", "massing_releases", "applications")
 VERDICTS = ("current", "unchanged", "stale", "unknown")
 MAX_EVENTS = 500
 MAX_TILE_EVENTS = 50
