@@ -36,6 +36,18 @@ if ! command -v uv >/dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
 fi
 
+# 4b. tippecanoe, which builds the 3D massing tiles: the Debian package, else a pinned source build.
+if ! command -v tippecanoe >/dev/null; then
+  if ! apt-get install -yq tippecanoe; then
+    apt-get install -yq build-essential libsqlite3-dev zlib1g-dev
+    src=$(mktemp -d)
+    git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe "$src"
+    make -C "$src" -j2 && make -C "$src" install
+    rm -rf "$src"
+  fi
+fi
+tippecanoe --version
+
 # 5. 2 GB swap as a safety net on a 4 GB box.
 if ! swapon --show=NAME --noheadings | grep -q .; then
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile

@@ -38,6 +38,13 @@ root-owned files.
    ```
 6. Open https://tilewatch.notdedyet.com.
 
+## The 3D massing file
+
+`massing.pmtiles` is built by the nightly run (tippecanoe, from the latest release's footprints) into the site's
+data folder, `/var/lib/tilewatch/web/public/data`, which the rsync excludes so it persists, and so it ships inside
+every build at `/data/massing.pmtiles`. The first run after a deploy builds it: about 50 MB of output, a few
+minutes, and about 0.5 GB of scratch disk during the build. A failed build keeps the last good file.
+
 ## Updates
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.

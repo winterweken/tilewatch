@@ -73,6 +73,11 @@ const summary = loadJson<{ tiles: number; folder: number; generated_at: string; 
       The 2016 release is a different product from the rest: it has no height fields, and downtown it traces buildings in
       larger pieces. Most of the 2016→2017 change is the 2017 release splitting those footprints, not new building.
     </p>
+    <p>
+      The 3D layer is the latest release's footprints, each extruded by its <code>AVG_HEIGHT</code> and standing at
+      ground level 0, so there is no terrain. Click a building to see its average and maximum height and where the
+      height came from. Where the release zeroes <code>MAX_HEIGHT</code>, the popup says so.
+    </p>
     <h2>When the City is down</h2>
     <p>
       A failed check is logged as an outage and nothing else. The site keeps showing the last good data, with a note
