@@ -166,7 +166,7 @@ describe('50G_NORTH3 from the export', () => {
   });
 });
 
-import { buildingLines, heightColourExpr, massingAvailable } from '../src/components/map/massing';
+import { buildingLines, heightColourExpr, heightKey, massingAvailable, tileFillOpacity } from '../src/components/map/massing';
 
 describe('massing', () => {
   it('needs a real sidecar', () => {
@@ -179,10 +179,20 @@ describe('massing', () => {
     expect(heightColourExpr(t)).toEqual(['interpolate', ['linear'], ['coalesce', ['get', 'avg_height'], 0],
       0, '#2F2BFF', 10, '#00B3A4', 30, '#9BE22D', 80, '#FFC21A', 200, '#FF4B2B']);
   });
+  it('dims the tile colours only from z13, where buildings start', () => {
+    expect(tileFillOpacity(false)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 13, 0.3025, 14, 0.22]);
+    expect(tileFillOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 13, 0.3025, 14, 0.11]);
+  });
+  it('builds the height key from HEIGHT_STOPS', () => {
+    expect(heightKey()).toEqual([
+      { key: 'ramp-0', label: '0 m', token: 'ramp-0' }, { key: 'ramp-1', label: '10 m', token: 'ramp-1' },
+      { key: 'ramp-2', label: '30 m', token: 'ramp-2' }, { key: 'ramp-3', label: '80 m', token: 'ramp-3' },
+      { key: 'ramp-4', label: '200+ m', token: 'ramp-4' }]);
+  });
   it('always says where a height came from', () => {
     expect(buildingLines({ avg_height: 42.1, max_height: 50, height_src: 'LiDAR' }, '2025'))
       .toEqual(['Average height 42.1 m', 'Max height 50.0 m', 'Height source: LiDAR', '2025 massing release']);
     expect(buildingLines({ avg_height: null, max_height: 0, height_src: '' }, '2025'))
-      .toEqual(['Average height not given', 'Max height zeroed in this release', 'Height source: not given', '2025 massing release']);
+      .toEqual(['Average height not given', 'Max height given as 0 in this release', 'Height source: not given', '2025 massing release']);
   });
 });

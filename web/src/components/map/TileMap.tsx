@@ -9,7 +9,7 @@ import { Protocol } from 'pmtiles';
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
-import { buildingLines, heightColourExpr, massingAvailable, type MassingInfo } from './massing';
+import { buildingLines, heightColourExpr, heightKey, massingAvailable, tileFillOpacity, type MassingInfo } from './massing';
 import TilePanel from './TilePanel';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
@@ -107,9 +107,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     }
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
-    // Tile colours sit under the buildings: halve them while the buildings are shown.
-    const k = on ? 0.5 : 1;
-    map.setPaintProperty('tile-fill', 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 10, 0.55 * k, 14, 0.22 * k]);
+    // Tile colours sit under the buildings: halve them from z13 up while the buildings are shown.
+    map.setPaintProperty('tile-fill', 'fill-opacity', tileFillOpacity(on));
   }, []);
 
   useEffect(() => {
@@ -237,6 +236,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const name = map.queryRenderedFeatures(e.point, { layers: ['tile-fill'] })[0]?.properties?.name;
       if (name) select(String(name));
     });
+    map.on('pitchend', () => setTilted(map.getPitch() > 0));
     for (const id of ['tile-fill', 'massing']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
@@ -261,8 +261,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
-      popupRef.current?.remove();
-      popupRef.current = null;
+      // With a building popup open, Escape closes only that; a second Escape clears the tile.
+      if (popupRef.current) { popupRef.current.remove(); popupRef.current = null; return; }
       select(null);
     };
     window.addEventListener('keydown', onKey);
@@ -331,6 +331,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
           ))}
         </ul>
+        {massing && massingOn && (
+          <>
+            <p className="tw-pane__kicker">Building height</p>
+            <ul className="tw-legend tw-legend--heights">
+              {heightKey().map((i) => (
+                <li key={i.key}><span className="tw-swatch" style={{ background: `var(--${i.token})` }} aria-hidden="true" />
+                  <span className="tw-legend__h">{i.label}</span></li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
       {selected && <TilePanel name={selected} detail={detail} onClose={() => select(null)} />}
     </div>
