@@ -197,3 +197,12 @@ def test_a_release_without_attribute_fields_reports_no_attribute_findings():
     a = tile_counts(old, new, compare(old, new), _tiles())["A"]
     assert a["same"] == 3
     assert [a[k] for k in ("height_changed", "max_zeroed", "src_relabel", "surf_zeroed", "msl_zeroed")] == [0] * 5
+
+
+def test_fields_are_read_by_name_not_position(tmp_path):
+    from tilewatch.compare import load_release
+
+    z = _zip_release(tmp_path, "2025", "3DMassingShapefile_2025_WGS84", [box(0, 0, 10, 10)], "EPSG:3857",
+                     {"MAX_HEIGHT": [10.0], "AVG_HEIGHT": [20.0], "HEIGHT_MSL": [30.0], "SURF_ELEV": [40.0]})
+    r = load_release("2025", z)
+    assert (r.avg_height[0], r.max_height[0], r.height_msl[0], r.surf_elev[0]) == (20, 10, 30, 40)

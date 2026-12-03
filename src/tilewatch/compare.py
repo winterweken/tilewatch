@@ -20,7 +20,7 @@ SAME_IOU = 0.95
 RESHAPED_IOU = 0.30
 HEIGHT_DELTA_M = 0.5
 OUTSIDE = "_outside"
-METHOD_VERSION = 1
+METHOD_VERSION = 2  # v1 pairs were computed with swapped height fields; the bump makes the nightly run recompute them
 CHUNK = 200_000
 # IoU is rounded before it is classified, so a ratio that is exactly 0.95 or 0.30 on paper is not lost to float noise.
 IOU_DECIMALS = 9
@@ -94,8 +94,8 @@ def load_release(year: str, zip_path: Path) -> Release:
         raise ValueError(f"{year} release: geometry in {crs}, expected EPSG:3857 or EPSG:4326")
     present = set(info["fields"])
     wanted = [f for f in (*_NUMERIC.values(), "HEIGHT_SRC") if f in present]
-    _meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=wanted)
-    data = dict(zip(wanted, fields, strict=True))
+    meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=wanted)
+    data = dict(zip(meta["fields"], fields, strict=True))  # file order, not the order of `columns=`
     geoms = shapely.from_wkb(wkb, on_invalid="ignore")
     if crs == "EPSG:4326":
         geoms = shapely.transform(geoms, _to_mercator)
