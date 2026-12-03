@@ -87,7 +87,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
         out_dir.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix="massing-", dir=out_dir))
         try:
-            lines, tmp_pmtiles = work / "massing.geojsonl", out_dir / "massing.pmtiles.tmp"
+            lines, tmp_pmtiles = work / "massing.geojsonl", out_dir / "massing.tmp.pmtiles"
             n = 0
             with lines.open("w") as fh:
                 for f in features(load_release(year, zip_path)):
@@ -100,7 +100,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
             _write_json(sidecar, {"year": year, "sha256": sha, "buildings": n, "built_at": iso(now)})
         finally:
             shutil.rmtree(work, ignore_errors=True)
-            (out_dir / "massing.pmtiles.tmp").unlink(missing_ok=True)
+            (out_dir / "massing.tmp.pmtiles").unlink(missing_ok=True)
             (out_dir / "massing.json.tmp").unlink(missing_ok=True)
         return MassingResult("built", year)
     except Exception as e:  # noqa: BLE001 - a failed layer must not stop the nightly run

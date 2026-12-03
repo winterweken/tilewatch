@@ -83,6 +83,7 @@ def test_builds_then_skips_same_sha(tmp_path):
     side = json.loads((out / "massing.json").read_text())
     assert side == {"year": "2025", "sha256": "a", "buildings": 2, "built_at": "2026-12-03T09:00:00Z"}
     assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
+    assert fake.argv[fake.argv.index("-o") + 1].endswith(".pmtiles")  # tippecanoe picks the format by extension
     assert "-Z13" in fake.argv and "-z16" in fake.argv
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
