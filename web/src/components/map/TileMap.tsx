@@ -228,7 +228,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
             p.style.margin = '0';
             content.appendChild(p);
           }
-          popupRef.current = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(content).addTo(map);
+          const popup = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(content).addTo(map);
+          popup.on('close', () => { if (popupRef.current === popup) popupRef.current = null; });
+          popupRef.current = popup;
           return;
         }
       }
@@ -236,6 +238,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const name = map.queryRenderedFeatures(e.point, { layers: ['tile-fill'] })[0]?.properties?.name;
       if (name) select(String(name));
     });
+    // Button state only; the easeTo effect skips when the pitch already matches, so a manual tilt stays put.
     map.on('pitchend', () => setTilted(map.getPitch() > 0));
     for (const id of ['tile-fill', 'massing']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -250,7 +253,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, [massingOn, syncMassing]);
 
   useEffect(() => {
-    mapRef.current?.easeTo({ pitch: tilted ? 60 : 0, duration: 600 });
+    const map = mapRef.current;
+    if (!map || (map.getPitch() > 0) === tilted) return;
+    map.easeTo({ pitch: tilted ? 60 : 0, duration: 600 });
   }, [tilted]);
 
   useEffect(() => {
@@ -333,13 +338,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         </ul>
         {massing && massingOn && (
           <>
-            <p className="tw-pane__kicker">Building height</p>
+            <p className="tw-pane__kicker tw-legend__heading">Building height</p>
             <ul className="tw-legend tw-legend--heights">
               {heightKey().map((i) => (
                 <li key={i.key}><span className="tw-swatch" style={{ background: `var(--${i.token})` }} aria-hidden="true" />
-                  <span className="tw-legend__h">{i.label}</span></li>
+                  <span className="tw-legend__h">{i.label.replace(' m', '')}</span></li>
               ))}
             </ul>
+            <p className="tw-legend__unit">metres</p>
           </>
         )}
       </section>
