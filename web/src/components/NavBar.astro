@@ -1,5 +1,5 @@
 ---
-import Lockup from './Lockup.astro';
+import SlabMark from './SlabMark.astro';
 import { SITE } from '../lib/site';
 
 interface Props { current?: string }
@@ -8,7 +8,12 @@ const isCurrent = (href: string) => (href === '/' ? current === '/' : current.st
 ---
 <header class="ndy-header">
   <nav aria-label="Primary" class="ndy-nav ndy-glass-nav">
-    <a class="ndy-nav__brand" href="/" aria-label="Tilewatch, map"><Lockup /></a>
+    {/* The lockup is two links: notdedyet goes back to the blog, tilewatch to this site's map. */}
+    <div class="ndy-nav__brand tw-brand">
+      <a class="tw-brand__link" href={SITE.home} aria-label="notdedyet, home"><SlabMark size={26} /><span class="ndy-wordmark">notdedyet</span></a>
+      <span class="tw-lockup__sep" aria-hidden="true">/</span>
+      <a class="tw-brand__link" href="/" aria-label="Tilewatch, map"><span class="ndy-wordmark tw-lockup__name">tilewatch</span></a>
+    </div>
     <ul class="ndy-nav__links">
       {SITE.nav.map((item) => (
         <li>
