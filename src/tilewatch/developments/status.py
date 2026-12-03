@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from datetime import date
 
 UNDER_REVIEW, APPROVED, APPEALED, COFA, LEFT_OUT = "under_review", "approved", "appealed", "cofa", "left_out"
+# Permit stages (permits design): physical first in the site status.
+UNDER_CONSTRUCTION, RECENTLY_BUILT = "under_construction", "recently_built"
 EXPIRY_YEARS = 7
 COFA_TYPES = frozenset({"MV", "CO", "TLAB"})
 
@@ -30,7 +32,7 @@ def lists() -> dict[str, list[str]]:
 
 
 # Highest first: the site takes the status of its highest-ranked open application.
-RANK = {APPEALED: 3, UNDER_REVIEW: 2, APPROVED: 1, COFA: 0}
+RANK = {UNDER_CONSTRUCTION: 5, RECENTLY_BUILT: 4, APPEALED: 3, UNDER_REVIEW: 2, APPROVED: 1, COFA: 0}
 
 
 def _key(status_desc: str | None) -> str:

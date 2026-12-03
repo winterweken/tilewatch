@@ -45,3 +45,8 @@ def test_labels_seen_in_the_live_data():
     assert s.group("Approved w/Conditions at Council", "OZ") == s.APPROVED
     assert s.group("Closed - Dormant", "MV") == s.LEFT_OUT
     assert s.is_known("Closed - Dormant") and s.is_known("Approved w/Conditions at Council")
+
+
+def test_site_status_puts_physical_first():
+    assert s.site_status([s.APPEALED, s.RECENTLY_BUILT]) == s.RECENTLY_BUILT
+    assert s.site_status([s.RECENTLY_BUILT, s.UNDER_CONSTRUCTION, s.COFA]) == s.UNDER_CONSTRUCTION
