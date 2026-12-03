@@ -1,0 +1,119 @@
+import hashlib
+import json
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+import numpy as np
+import pyogrio.raw
+import pytest
+import shapely
+
+from conftest import client_for
+from tilewatch.sources import SourceUnavailable
+from tilewatch.sources.massing import ReleaseResource, download_release, fetch_releases
+
+FIXTURE = Path(__file__).parent / "fixtures" / "ckan_package_3d-massing.json"
+URL = "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/x/resource/y/download/3dmassingshapefile_2023_wgs84.zip"
+
+
+def no_sleep(_s):
+    pass
+
+
+def package(mutate=None):
+    data = json.loads(FIXTURE.read_text())
+    if mutate:
+        mutate(data)
+    return lambda r: httpx.Response(200, json=data)
+
+
+def test_lists_nine_shapefile_releases():
+    rs = fetch_releases(client_for(package()), sleep=no_sleep)
+    assert [r.year for r in rs] == ["2016", "2017", "2018", "2019", "2020", "2021", "2022", "2023", "2025"]
+    r25 = rs[-1]
+    assert r25.last_modified == datetime(2025, 12, 2, 19, 10, 20, tzinfo=UTC)
+    assert r25.size == 81415175
+    assert r25.version == "2025-12-02T19:10:20Z|81415175"
+
+
+def test_ignores_multipatch():
+    rs = fetch_releases(client_for(package()), sleep=no_sleep)
+    assert all("multipatch" not in r.url.lower() for r in rs)
+
+
+def test_foreign_host_is_unavailable():
+    def foreign(d):
+        d["result"]["resources"][2]["url"] = "https://example.com/3dmassingshapefile_2016_wgs84.zip"
+
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(package(foreign)), sleep=no_sleep)
+
+
+def test_ckan_error_is_unavailable():
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(lambda r: httpx.Response(503, text="down")), sleep=no_sleep)
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(lambda r: httpx.Response(200, json={"success": False})), sleep=no_sleep)
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(lambda r: httpx.Response(200, text="<html>")), sleep=no_sleep)
+
+
+def _zip(tmp_path: Path, year: str, n: int = 3, with_shp: bool = True) -> bytes:
+    folder = tmp_path / f"build{year}"
+    folder.mkdir()
+    name = f"3DMassingShapefile_{year}_WGS84"
+    geoms = shapely.to_wkb(shapely.box(np.arange(n) * 10.0, 0, np.arange(n) * 10.0 + 5, 5))
+    pyogrio.raw.write(str(folder / f"{name}.shp"), geoms, [np.full(n, 3.2)], fields=["AVG_HEIGHT"],
+                      geometry_type="Polygon", crs="EPSG:3857", driver="ESRI Shapefile")
+    out = tmp_path / f"{year}.src.zip"
+    with zipfile.ZipFile(out, "w") as z:
+        for f in folder.iterdir():
+            if with_shp or f.suffix != ".shp":
+                z.write(f, f.name)
+    return out.read_bytes()
+
+
+def _resource(size):
+    return ReleaseResource("2023", "y", URL, datetime(2023, 12, 8, 16, 31, 52, tzinfo=UTC), size)
+
+
+def test_download_returns_sha_and_count(tmp_path):
+    body = _zip(tmp_path, "2023")
+    dest = tmp_path / "massing" / "2023.zip"
+    sha, n = download_release(client_for(lambda r: httpx.Response(200, content=body)), _resource(len(body)), dest,
+                              sleep=no_sleep)
+    assert sha == hashlib.sha256(body).hexdigest() and n == 3
+    assert dest.read_bytes() == body
+
+
+def test_download_checks_size(tmp_path):
+    body = _zip(tmp_path, "2023")
+    dest = tmp_path / "massing" / "2023.zip"
+    dest.parent.mkdir()
+    dest.write_bytes(b"previous copy")
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=body[:-10])), _resource(len(body)), dest,
+                         sleep=no_sleep)
+    assert dest.read_bytes() == b"previous copy"
+    assert sorted(p.name for p in dest.parent.iterdir()) == ["2023.zip"]
+
+
+def test_download_rejects_zip_without_shapefile(tmp_path):
+    body = _zip(tmp_path, "2023", with_shp=False)
+    dest = tmp_path / "massing" / "2023.zip"
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=body)), _resource(len(body)), dest,
+                         sleep=no_sleep)
+    assert not dest.exists()
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=b"not a zip")), _resource(None), dest,
+                         sleep=no_sleep)
+
+
+def test_download_does_not_follow_redirects(tmp_path):
+    dest = tmp_path / "massing" / "2023.zip"
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(302, headers={"Location": "https://x/"})),
+                         _resource(None), dest, sleep=no_sleep)
