@@ -2,11 +2,13 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from tilewatch.sources.massing import ReleaseResource
 from tilewatch.sources.tile_files import FileObs
 from tilewatch.sources.tile_index import TileRecord
 
 KINDS = ("tracking_started", "source_unavailable", "tile_added", "no_longer_listed",
-         "tile_link_moved", "tile_file_changed", "file_no_longer_served", "file_served_again")
+         "tile_link_moved", "tile_file_changed", "file_no_longer_served", "file_served_again",
+         "release_published", "release_replaced")
 
 
 @dataclass
@@ -67,3 +69,40 @@ def diff_file(tile: str, fmt: str, prev: FileObs | None, cur: FileObs) -> list[E
     changed = (_differs(prev.last_modified, cur.last_modified) or _differs(prev.size, cur.size)
                or _differs(prev.etag, cur.etag))
     return [Event("tile_file_changed", tile, file_view(fmt, prev), file_view(fmt, cur))] if changed else []
+
+
+def release_subject(year: str) -> str:
+    return f"{year} release"
+
+
+def _entry(last_modified: str, size: int | None) -> dict:
+    return {"last_modified": last_modified, "size": size}
+
+
+def diff_releases(prev: dict[str, dict] | None, cur: list[ReleaseResource]) -> list[Event]:
+    """Releases published, replaced (catalogue date or size changed) or no longer listed. None for prev: first run.
+
+    prev holds the stored rows by year (ckan_last_modified, size, listed). A download's own headers never count.
+    """
+    if prev is None:
+        return []
+    now = {r.year: r for r in cur}
+    out = []
+    for year in sorted(now):
+        r = now[year]
+        p = prev.get(year)
+        if p is None or not p["listed"]:
+            out.append(Event("release_published", release_subject(year), None,
+                             {**_entry(iso(r.last_modified), r.size), "url": r.url},
+                             "" if p is None else "Listed again by the City."))
+    for year in sorted(set(prev) - set(now)):
+        if prev[year]["listed"]:
+            out.append(Event("no_longer_listed", release_subject(year), _entry(prev[year]["ckan_last_modified"],
+                                                                                prev[year]["size"]), None,
+                             "The City's catalogue no longer lists this release."))
+    for year in sorted(now):
+        r, p = now[year], prev.get(year)
+        if p is not None and p["listed"] and (p["ckan_last_modified"] != iso(r.last_modified) or p["size"] != r.size):
+            out.append(Event("release_replaced", release_subject(year), _entry(p["ckan_last_modified"], p["size"]),
+                             _entry(iso(r.last_modified), r.size)))
+    return out

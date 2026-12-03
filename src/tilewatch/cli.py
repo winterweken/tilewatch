@@ -9,6 +9,8 @@ from tilewatch import db
 from tilewatch.config import Paths
 from tilewatch.export import export
 from tilewatch.observe import backfill, run_observe
+from tilewatch.release_watch import run_releases
+from tilewatch.sources.massing import fetch_releases
 from tilewatch.sources.tile_files import head_many, make_client
 from tilewatch.sources.tile_index import fetch_index
 
@@ -43,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
                 r = run_observe(conn, client, now, fetch_index_fn=fetch_index, head_many_fn=head_many)
                 print(f"index {'ok' if r.index_ok else 'UNAVAILABLE'}; files ok {r.files_ok}, "
                       f"errors {r.files_error}; {r.events} events")
+                rr = run_releases(conn, client, now, paths.raw / "massing", fetch_fn=fetch_releases)
+                print(f"releases {'ok' if rr.ok else 'FAILED'}: {rr.published} new, {rr.replaced} replaced, "
+                      f"{rr.downloaded} downloaded, {rr.pairs_computed} pairs")
+                if rr.error:
+                    print(f"tilewatch: releases: {rr.error}", file=sys.stderr)
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)
                 print(f"backfill: {n} files checked")
