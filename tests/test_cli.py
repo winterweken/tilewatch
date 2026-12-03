@@ -67,3 +67,30 @@ def test_cli_run_exports_even_when_the_release_step_crashes(tmp_path, monkeypatc
     assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "summary.json").exists()
     assert "releases FAILED" in capsys.readouterr().out
+
+
+def test_run_builds_massing_and_survives_its_failure(tmp_path, monkeypatch, capsys):
+    from tilewatch.massing_tiles import MassingResult
+
+    def index_down(client):
+        raise SourceUnavailable("tile index: HTTP 503")
+
+    def ckan_down(client, **kw):
+        raise SourceUnavailable("massing releases: HTTP 503")
+
+    monkeypatch.setattr(cli, "fetch_index", index_down)
+    monkeypatch.setattr(cli, "fetch_releases", ckan_down)
+
+    monkeypatch.setattr(cli, "build_massing", lambda *a, **kw: MassingResult("built", "2025", None))
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    assert "massing built: 2025" in capsys.readouterr().out
+
+    def crash(*a, **kw):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(cli, "build_massing", crash)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr()
+    assert "massing FAILED" in out.out
+    assert "tilewatch: massing: RuntimeError: unexpected" in out.err
+    assert (tmp_path / "out" / "summary.json").exists()

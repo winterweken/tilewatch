@@ -8,6 +8,7 @@ from pathlib import Path
 from tilewatch import db
 from tilewatch.config import Paths
 from tilewatch.export import export
+from tilewatch.massing_tiles import build_massing
 from tilewatch.observe import backfill, run_observe
 from tilewatch.release_watch import run_releases
 from tilewatch.sources.massing import fetch_releases
@@ -55,6 +56,15 @@ def main(argv: list[str] | None = None) -> int:
                           f"{rr.downloaded} downloaded, {rr.pairs_computed} pairs")
                     if rr.error:
                         print(f"tilewatch: releases: {rr.error}", file=sys.stderr)
+                try:
+                    mr = build_massing(conn, paths.raw / "massing", args.out, now)
+                except Exception as e:  # noqa: BLE001 — the export and the site build must still run tonight
+                    print("massing FAILED: crashed")
+                    print(f"tilewatch: massing: {type(e).__name__}: {e}", file=sys.stderr)
+                else:
+                    print(f"massing {mr.status}: {mr.year or '-'}")
+                    if mr.error:
+                        print(f"tilewatch: massing: {mr.error}", file=sys.stderr)
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)
                 print(f"backfill: {n} files checked")
