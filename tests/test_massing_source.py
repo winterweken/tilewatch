@@ -151,3 +151,34 @@ def test_download_stops_once_past_the_expected_size(tmp_path, monkeypatch):
         download_release(client_for(lambda r: httpx.Response(200, content=endless())), _resource(None), dest,
                          sleep=no_sleep)
     assert len(served) < 20
+
+
+def test_catalogue_size_cannot_raise_the_cap():
+    def huge(d):
+        d["result"]["resources"][2]["size"] = 10_000_000_000
+
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(package(huge)), sleep=no_sleep)
+
+    def negative(d):
+        d["result"]["resources"][2]["size"] = -1
+
+    with pytest.raises(SourceUnavailable):
+        fetch_releases(client_for(package(negative)), sleep=no_sleep)
+
+
+def test_download_cap_applies_even_with_a_large_size(tmp_path, monkeypatch):
+    import tilewatch.sources.massing as m
+
+    monkeypatch.setattr(m, "MAX_DOWNLOAD_BYTES", 3000)
+    served = []
+
+    def endless():
+        for _ in range(1000):
+            served.append(1)
+            yield b"x" * 1000
+
+    with pytest.raises(SourceUnavailable):
+        download_release(client_for(lambda r: httpx.Response(200, content=endless())), _resource(10_000_000),
+                         tmp_path / "massing" / "2023.zip", sleep=no_sleep)
+    assert len(served) < 20

@@ -91,6 +91,8 @@ def fetch_releases(client: httpx.Client, sleep: Callable[[float], None] = time.s
             if parts.scheme != "https" or parts.netloc != CKAN_HOST:
                 raise SourceUnavailable(f"massing releases: {year} is not served over https from {CKAN_HOST}")
             size = res.get("size")
+            if size is not None and not 0 < int(size) <= MAX_DOWNLOAD_BYTES:
+                raise SourceUnavailable(f"massing releases: {year} has an implausible size ({size})")
             out[year] = ReleaseResource(year, res["id"], res["url"], _when(res["last_modified"]),
                                         int(size) if size is not None else None)
     except (KeyError, TypeError, ValueError) as e:
@@ -128,7 +130,7 @@ def _download_to(client, r: ReleaseResource, tmp: Path, sleep) -> tuple[str, int
                     if resp.status_code < 500 and resp.status_code != 429:
                         break
                     continue
-                limit = r.size if r.size is not None else MAX_DOWNLOAD_BYTES
+                limit = MAX_DOWNLOAD_BYTES if r.size is None else min(r.size, MAX_DOWNLOAD_BYTES)
                 with open(tmp, "wb") as f:
                     for chunk in resp.iter_bytes():
                         size += len(chunk)
