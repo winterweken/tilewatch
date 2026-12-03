@@ -76,3 +76,11 @@ def test_ages_out_after_5_years():
 
 def test_known_statuses_cover_both_tables():
     assert {"Inspection", "Closed", "Closed - Dormant", "Under Review"} <= dp.KNOWN_STATUSES
+
+
+def test_closed_conditional_permit_is_never_built():
+    # Final review: a conditional permit closes when the full permit replaces it, not when the building is finished
+    # (1 Delisle Ave, a 44-storey tower, read as built 3.5 months after issue).
+    assert stage(replace(built(), permit_type="Conditional Permit"), TODAY, 2025, False) is None
+    assert stage(replace(built(), permit_type="Conditional Permit"), TODAY, 2025, True) is None
+    assert stage(permit(permit_type="Conditional Permit"), TODAY, 2025, False) == "under_construction"

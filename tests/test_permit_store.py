@@ -117,10 +117,22 @@ def test_aged_out_is_not_current_and_writes_nothing(conn):
 
 def test_mark_in_release_writes_once(conn):
     run_permits(conn, None, NOW, fetch_fn=fetcher(built()))
-    mark_in_release(conn, NOW, [("22 100000 BLD", "2025", "10 FRONT ST W")])
-    mark_in_release(conn, NOW, [("22 100000 BLD", "2025", "10 FRONT ST W")])
+    add_release(conn, "2027", "2027-12-01")  # published after the permit was first seen: news
+    later = datetime(2027, 12, 2, 9, 0, tzinfo=UTC)
+    mark_in_release(conn, later, [("22 100000 BLD", "2027", "10 FRONT ST W")])
+    mark_in_release(conn, later, [("22 100000 BLD", "2027", "10 FRONT ST W")])
     assert events(conn)[-1] == ("site_in_release", "22 100000 BLD")
     assert [k for k, _ in events(conn)].count("site_in_release") == 1
+    assert current_permits(conn)["22 100000 BLD"][2] == "2027"
+    assert permit_store.in_release_count(conn) == 1
+
+
+def test_move_into_a_release_older_than_tracking_is_silent(conn):
+    # Final review: the first build after deploy wrote 40 "now in the 2017…2025 massing release" events dated that
+    # night. A release published before Tilewatch first saw the permit is not news: recorded, counted, no event.
+    run_permits(conn, None, NOW, fetch_fn=fetcher(built()))
+    assert mark_in_release(conn, NOW, [("22 100000 BLD", "2025", "10 FRONT ST W")]) == 1
+    assert "site_in_release" not in [k for k, _ in events(conn)]
     assert current_permits(conn)["22 100000 BLD"][2] == "2025"
     assert permit_store.in_release_count(conn) == 1
 

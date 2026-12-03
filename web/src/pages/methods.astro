@@ -156,7 +156,8 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       <li><strong>Under construction:</strong> an active permit that has been issued (inspection, permit issued or
         revision issued), issued within the last 6 years.</li>
       <li><strong>Recently built:</strong> a cleared permit marked "Closed", completed on or after 1 January of the newest
-        massing release's year, and issued no more than 10 years before it was completed.</li>
+        massing release's year, and issued no more than 10 years before it was completed. A conditional permit never
+        counts as built: it closes when the full permit replaces it, not when the building is finished.</li>
     </ul>
     <p>
       Every other permit is kept but not drawn. On a site with permits and applications, the permits set the status first:

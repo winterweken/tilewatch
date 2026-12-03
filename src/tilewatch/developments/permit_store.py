@@ -159,19 +159,28 @@ def in_release_count(conn) -> int:
 
 
 def mark_in_release(conn, now: datetime, moves: list[tuple[str, str, str]]) -> int:
-    """Record each (number, year, address) move once, with one site_in_release event. Returns how many were new."""
+    """Record each (number, year, address) move once. Returns how many were new.
+
+    A move writes one site_in_release event only when the release was published on or after the day Tilewatch first
+    saw the permit: a release older than that is not news (the first build after deploy would otherwise announce
+    releases back to 2017)."""
     done = 0
+    published = releases.release_dates(conn)
 
     def write():
         nonlocal done
         for number, year, addr in moves:
             cur = conn.execute("UPDATE permits SET in_release=? WHERE number=? AND in_release IS NULL",
                                (year, number))
-            if cur.rowcount:
-                done += 1
+            if not cur.rowcount:
+                continue
+            done += 1
+            seen = conn.execute("SELECT first_seen FROM permits WHERE number=?", (number,)).fetchone()["first_seen"]
+            day = published.get(year)
+            if day is not None and day.isoformat() >= seen[:10]:
                 write_event(conn, now, Event("site_in_release", number, None,
-                                             {"year": year, "address": addr},
-                                             f"A footprint on this lot appears in the {year} massing release."))
+                                                 {"year": year, "address": addr},
+                                                 f"A footprint on this lot appears in the {year} massing release."))
 
     _tx(conn, write)
     return done

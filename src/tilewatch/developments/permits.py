@@ -3,7 +3,8 @@
 Under construction: in the active table, issued (Inspection, Permit Issued, Revision Issued), issued within
 ISSUED_YEARS. Recently built: in the cleared table, exactly "Closed", issued no more than BUILT_WITHIN_YEARS before
 completion, and completed on or after 1 January of the latest release's year, or already recently built on an earlier
-run. A recently built permit completed more than AGE_OUT_YEARS ago is "aged_out".
+run. A recently built permit completed more than AGE_OUT_YEARS ago is "aged_out". A conditional permit is never recently
+built.
 """
 from datetime import date
 from typing import Literal
@@ -16,6 +17,9 @@ BUILT_WITHIN_YEARS = 10
 AGE_OUT_YEARS = 5
 ACTIVE_STATUSES = frozenset({"Inspection", "Permit Issued", "Revision Issued"})
 CLOSED = "Closed"
+# A conditional permit closes when the full permit replaces it, not when the building is finished: it can show work
+# under way, never a finished building (final review, from the live run).
+CONDITIONAL = "Conditional Permit"
 # Every status seen on new-building and addition permits on 2026-12-03 (both tables); others are listed as unknown.
 KNOWN_STATUSES = frozenset({
     "Abandoned", "Application Acceptable", "Application On Hold", "Application Received", "Application Withdrawn",
@@ -36,7 +40,7 @@ def stage(p: Permit, today: date, release_year: int | None, was_built: bool) -> 
         if p.status in ACTIVE_STATUSES and p.issued >= _years_before(today, ISSUED_YEARS):
             return "under_construction"
         return None
-    if p.status != CLOSED or p.completed is None:
+    if p.status != CLOSED or p.completed is None or p.permit_type == CONDITIONAL:
         return None
     if p.issued < _years_before(p.completed, BUILT_WITHIN_YEARS):
         return None

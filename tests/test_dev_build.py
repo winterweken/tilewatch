@@ -382,8 +382,9 @@ def permit(n, geo_id=1, stage="under_construction", issued=date(2022, 3, 1), com
 
 def store_permit(conn, p, stage="under_construction", in_release=None):
     conn.execute("INSERT INTO permits (number, record, stage, built_once, in_release, listed, first_seen, last_seen) "
-                 "VALUES (?,?,?,?,?,1,'x','x')",
-                 (p.number, json.dumps(p.as_record()), stage, int(stage == "recently_built"), in_release))
+                 "VALUES (?,?,?,?,?,1,?,?)",
+                 (p.number, json.dumps(p.as_record()), stage, int(stage == "recently_built"), in_release,
+                  "2020-01-01T00:00:00Z", "2026-12-03T09:00:00Z"))
 
 
 def built(conn, n="P1", geo_id=1, **kw):
