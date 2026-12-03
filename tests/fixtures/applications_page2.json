@@ -1,0 +1,172 @@
+{
+ "objectIdFieldName": "OBJECTID",
+ "globalIdFieldName": "",
+ "geometryType": "esriGeometryPoint",
+ "spatialReference": {
+  "wkid": 4326,
+  "latestWkid": 4326
+ },
+ "fields": [
+  {
+   "name": "FOLDERRSN",
+   "alias": "FOLDERRSN",
+   "type": "esriFieldTypeInteger"
+  },
+  {
+   "name": "APPLICATION_NUMBER",
+   "alias": "APPLICATION_NUMBER",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "FOLDERTYPE",
+   "alias": "FOLDERTYPE",
+   "type": "esriFieldTypeString",
+   "length": 4
+  },
+  {
+   "name": "FOLDERTYPE_DESC",
+   "alias": "FOLDERTYPE_DESC",
+   "type": "esriFieldTypeString",
+   "length": 200
+  },
+  {
+   "name": "STATUS_DESC",
+   "alias": "STATUS_DESC",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "SUBMIT_DATE",
+   "alias": "SUBMIT_DATE",
+   "type": "esriFieldTypeDate",
+   "length": 8
+  },
+  {
+   "name": "LATEST_MILESTONE",
+   "alias": "LATEST_MILESTONE",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "LATEST_MILESTONE_DATE",
+   "alias": "LATEST_MILESTONE_DATE",
+   "type": "esriFieldTypeDate",
+   "length": 8
+  },
+  {
+   "name": "FOLDERDESCRIPTION",
+   "alias": "FOLDERDESCRIPTION",
+   "type": "esriFieldTypeString",
+   "length": 4000
+  },
+  {
+   "name": "FULL_ADDRESS",
+   "alias": "FULL_ADDRESS",
+   "type": "esriFieldTypeString",
+   "length": 100
+  },
+  {
+   "name": "AIC_URL",
+   "alias": "AIC_URL",
+   "type": "esriFieldTypeString",
+   "length": 300
+  },
+  {
+   "name": "LONGITUDE",
+   "alias": "LONGITUDE",
+   "type": "esriFieldTypeDouble"
+  },
+  {
+   "name": "LATITUDE",
+   "alias": "LATITUDE",
+   "type": "esriFieldTypeDouble"
+  }
+ ],
+ "features": [
+  {
+   "attributes": {
+    "FOLDERRSN": 1680655,
+    "APPLICATION_NUMBER": "06111098NNY10OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "Community Consultation Meeting Scheduled",
+    "LATEST_MILESTONE_DATE": 1380513600000,
+    "FOLDERDESCRIPTION": "This application has been revised from 6-storey midrise buildings and 7 blocks of 3-storey townhouses (1.78x density) to 12 blocks of 3-storey townhouses (1.12x density), totalling 25,853 square metres of GFA, 164 units 216 underground parking spaces for residents and 32 visitor parking spaces (10 in garages and 22 at grade), on a new 16.5-metre wide public right-of-way. The application is currently under appeal at the OMB (Case No. PL170585).",
+    "FULL_ADDRESS": "221-245 WILMINGTON AVE",
+    "AIC_URL": "http://app.toronto.ca/AIC/index.do?folderRsn=Zq%2BLUpsTieiAaJWPdedjGQ%3D%3D",
+    "LONGITUDE": -79.457170291,
+    "LATITUDE": 43.764258376
+   },
+   "geometry": {
+    "x": -79.45717029612253,
+    "y": 43.76425838160794
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2320760,
+    "APPLICATION_NUMBER": "08196808NNY24OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "City Council Decision Made",
+    "LATEST_MILESTONE_DATE": 1254283200000,
+    "FOLDERDESCRIPTION": "Increase the permitted gross floor area from 40,400 m2 (with Daycare Bonus) to 64,000 m2 and modify the setback and building step back standards.  City Council approved an Official Plan and zoning amendment for a 20 storey office building with retail and a Day Nursery and 63,500 sq. metres of gross floor area.  A community benefit of $1,000,000. will be secured through S 37 to go towards a new public community centre on the former Canadian Tire lands.",
+    "FULL_ADDRESS": "1181 SHEPPARD AVE E",
+    "AIC_URL": null,
+    "LONGITUDE": null,
+    "LATITUDE": null
+   },
+   "geometry": {
+    "x": -79.36880270953338,
+    "y": 43.769767714155314
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2351477,
+    "APPLICATION_NUMBER": "08223121WET06OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "City Council Decision Made",
+    "LATEST_MILESTONE_DATE": 1270008000000,
+    "FOLDERDESCRIPTION": "Official Plan Amendment and Zoning By-law Amendment Application to propose  a mixed use development ",
+    "FULL_ADDRESS": "2157 LAKE SHORE BLVD W",
+    "AIC_URL": null,
+    "LONGITUDE": -79.479437236,
+    "LATITUDE": 43.625284982
+   },
+   "geometry": {
+    "x": -79.47943724093666,
+    "y": 43.62528498204584
+   }
+  },
+  {
+   "attributes": {
+    "FOLDERRSN": 2391789,
+    "APPLICATION_NUMBER": "08231178STE28OZ",
+    "FOLDERTYPE": "OZ",
+    "FOLDERTYPE_DESC": "OPA / Rezoning",
+    "STATUS_DESC": "Closed",
+    "SUBMIT_DATE": null,
+    "LATEST_MILESTONE": "City Council Decision Made",
+    "LATEST_MILESTONE_DATE": 1319428800000,
+    "FOLDERDESCRIPTION": "Rezoning application on the whole of the lands for the redevelopment of existing one storey commercial component with same, additional commercial street frontage development, 410 additional residential rental units including street front townhouse units.  Podium over earl street to be demolished.",
+    "FULL_ADDRESS": "545-565 SHERBOURNE ST",
+    "AIC_URL": null,
+    "LONGITUDE": -79.375144239,
+    "LATITUDE": 43.66924616
+   },
+   "geometry": {
+    "x": -79.37514424413101,
+    "y": 43.6692461636905
+   }
+  }
+ ]
+}

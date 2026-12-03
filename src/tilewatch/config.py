@@ -34,3 +34,7 @@ class Paths:
     @property
     def lock(self) -> Path:
         return self.home / "tilewatch.lock"
+
+APPLICATIONS_URL = "https://gis.toronto.ca/arcgis/rest/services/cot_geospatial11/FeatureServer/60"
+APPLICATIONS_PAGE = 2000
+MIN_APPLICATIONS = 5000
