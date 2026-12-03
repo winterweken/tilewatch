@@ -13,7 +13,7 @@ from tilewatch.observe import last_good_obs, latest_index, served_in
 from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
 from tilewatch.verdicts import FOOTPRINT, verdict
 
-SOURCES = ("tile_index", "tile_files", "massing_releases", "applications")
+SOURCES = ("tile_index", "tile_files", "massing_releases", "applications", "lots")
 VERDICTS = ("current", "unchanged", "stale", "unknown")
 MAX_EVENTS = 500
 MAX_TILE_EVENTS = 50
@@ -92,7 +92,8 @@ def _status(conn, now: datetime) -> dict:
         ok = conn.execute("SELECT MAX(finished_at) FROM fetches WHERE source=? AND ok=1", (s,)).fetchone()[0]
         tried = conn.execute("SELECT MAX(started_at) FROM fetches WHERE source=?", (s,)).fetchone()[0]
         sources[s] = {"last_success": ok, "last_attempt": tried}
-        if ok is None or datetime.fromisoformat(ok) < now - timedelta(hours=config.STALE_AFTER_HOURS):
+        hours = config.STALE_AFTER_HOURS_BY_SOURCE.get(s, config.STALE_AFTER_HOURS)
+        if ok is None or datetime.fromisoformat(ok) < now - timedelta(hours=hours):
             stale.append(s)
     return {"generated_at": iso(now), "sources": sources, "stale_sources": stale}
 

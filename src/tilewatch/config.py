@@ -38,3 +38,10 @@ class Paths:
 APPLICATIONS_URL = "https://gis.toronto.ca/arcgis/rest/services/cot_geospatial11/FeatureServer/60"
 APPLICATIONS_PAGE = 2000
 MIN_APPLICATIONS = 5000
+
+LOTS_PACKAGE = "property-boundaries"
+LOTS_RESOURCE_NAME = "Property Boundaries - 4326.gpkg"
+LOTS_REFRESH_DAYS = 30
+LOTS_KEEP = 2
+# The lot file is checked nightly but replaced monthly; it reads as stale only after this long.
+STALE_AFTER_HOURS_BY_SOURCE = {"lots": 45 * 24}

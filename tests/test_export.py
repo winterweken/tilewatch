@@ -78,12 +78,15 @@ def test_events_newest_first(conn, tmp_path):
 def test_status_fresh_then_stale_after_48h(conn, tmp_path):
     conn.execute("INSERT INTO fetches (source, started_at, finished_at, ok) VALUES "
                  "('massing_releases', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1), "
-                 "('applications', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1)")
+                 "('applications', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1), "
+                 "('lots', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1)")
     export(conn, tmp_path, NOW + timedelta(hours=47))
     assert read(tmp_path / "status.json")["stale_sources"] == []
     export(conn, tmp_path, NOW + timedelta(hours=49))
     st = read(tmp_path / "status.json")
-    assert st["stale_sources"] == ["tile_index", "tile_files", "massing_releases", "applications"]
+    assert st["stale_sources"] == ["tile_index", "tile_files", "massing_releases", "applications"]  # lots: 45 days
+    export(conn, tmp_path, NOW + timedelta(days=46))
+    assert "lots" in read(tmp_path / "status.json")["stale_sources"]
     assert st["sources"]["tile_index"]["last_success"] == "2026-11-29T09:00:00Z"
 
 
@@ -104,7 +107,7 @@ def test_export_before_any_index(tmp_path):
     export(db.connect(":memory:"), tmp_path, NOW)
     assert read(tmp_path / "tiles.geojson")["features"] == []
     assert read(tmp_path / "status.json")["stale_sources"] == ["tile_index", "tile_files", "massing_releases",
-                                                               "applications"]
+                                                               "applications", "lots"]
 
 
 def test_writes_are_atomic(conn, tmp_path):
