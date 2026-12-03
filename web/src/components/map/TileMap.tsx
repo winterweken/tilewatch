@@ -88,6 +88,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const massingOnRef = useRef(true);
   massingOnRef.current = massingOn;
   const [tilted, setTilted] = useState(false);
+  const popupRef = useRef<Popup | null>(null);
 
   // The sidecar fetch and style.load race; whichever finishes last adds the layer, and this applies the current toggles.
   const syncMassing = useCallback((map: MlMap) => {
@@ -214,10 +215,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       syncMassing(map);
       if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, true);
     });
-    let popup: Popup | null = null;
     map.on('click', (e) => {
-      popup?.remove();
-      popup = null;
+      popupRef.current?.remove();
+      popupRef.current = null;
       const info = massingRef.current;
       if (info && massingOnRef.current && map.getLayer('massing')) {
         const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
@@ -229,7 +229,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
             p.style.margin = '0';
             box.appendChild(p);
           }
-          popup = new Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+          popupRef.current = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
           return;
         }
       }
@@ -241,7 +241,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
-    return () => { popup?.remove(); resize.disconnect(); map.remove(); mapRef.current = null; };
+    return () => { popupRef.current?.remove(); popupRef.current = null; resize.disconnect(); map.remove(); mapRef.current = null; };
   }, [basemapUrl, editions, latest, select, syncMassing]);
 
   useEffect(() => {
@@ -259,7 +259,11 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, [mode, format, editions, latest]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') select(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
+      popupRef.current?.remove();
+      popupRef.current = null;
+      select(null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [select]);
