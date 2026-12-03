@@ -179,9 +179,9 @@ describe('massing', () => {
     expect(heightColourExpr(t)).toEqual(['interpolate', ['linear'], ['coalesce', ['get', 'avg_height'], 0],
       0, '#2F2BFF', 10, '#00B3A4', 30, '#9BE22D', 80, '#FFC21A', 200, '#FF4B2B']);
   });
-  it('dims the tile colours only from z13, where buildings start', () => {
-    expect(tileFillOpacity(false)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 13, 0.3025, 14, 0.22]);
-    expect(tileFillOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 13, 0.3025, 14, 0.11]);
+  it('dims the tile colours only from z14, where buildings start', () => {
+    expect(tileFillOpacity(false)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.22]);
+    expect(tileFillOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.11]);
   });
   it('builds the height key from HEIGHT_STOPS', () => {
     expect(heightKey()).toEqual([

@@ -9,7 +9,10 @@ import { Protocol } from 'pmtiles';
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
-import { buildingLines, heightColourExpr, heightKey, massingAvailable, tileFillOpacity, type MassingInfo } from './massing';
+import {
+  buildingLines, heightColourExpr, heightKey, MASSING_CLICK, MASSING_FULL, MASSING_MIN, massingAvailable, tileFillOpacity,
+  type MassingInfo,
+} from './massing';
 import TilePanel from './TilePanel';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
@@ -98,16 +101,16 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const tokens = readTokens();
       map.addSource('massing', { type: 'vector', url: `pmtiles://${new URL('/data/massing.pmtiles', window.location.href).href}`,
         attribution: `City of Toronto 3D Massing ${info.year}, OGL – Toronto` });
-      map.addLayer({ id: 'massing', type: 'fill-extrusion', source: 'massing', 'source-layer': 'massing', minzoom: 13,
+      map.addLayer({ id: 'massing', type: 'fill-extrusion', source: 'massing', 'source-layer': 'massing', minzoom: MASSING_MIN,
         paint: {
           'fill-extrusion-height': ['coalesce', ['get', 'avg_height'], 0],
           'fill-extrusion-color': heightColourExpr(tokens),
-          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.9],
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], MASSING_MIN, 0, MASSING_FULL, 0.9],
         } }, 'tile-line');
     }
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
-    // Tile colours sit under the buildings: halve them from z13 up while the buildings are shown.
+    // Tile colours sit under the buildings: halve them from z14 up while the buildings are shown.
     map.setPaintProperty('tile-fill', 'fill-opacity', tileFillOpacity(on));
   }, []);
 
@@ -218,7 +221,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       popupRef.current?.remove();
       popupRef.current = null;
       const info = massingRef.current;
-      if (info && massingOnRef.current && map.getZoom() >= 13.5 && map.getLayer('massing')) {
+      if (info && massingOnRef.current && map.getZoom() >= MASSING_CLICK && map.getLayer('massing')) {
         const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
         if (b) {
           const content = document.createElement('div');

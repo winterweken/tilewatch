@@ -45,6 +45,9 @@ data folder, `/var/lib/tilewatch/web/public/data`, which the rsync excludes so i
 every build at `/data/massing.pmtiles`. The first run after a deploy builds it: about 50 MB of output, a few
 minutes, and about 0.5 GB of scratch disk during the build. A failed build keeps the last good file.
 
+It is rebuilt when the City replaces the release or when `TILE_VERSION` in `massing_tiles.py` changes (new tile
+options). After deploying a `TILE_VERSION` change, `sudo systemctl start tilewatch.service` rebuilds it straight away.
+
 ## Updates
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.
