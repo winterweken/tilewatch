@@ -64,5 +64,15 @@ def is_open(g: str, submit_date: date | None, today: date) -> bool:
     return True
 
 
+def is_expired(status_desc: str | None, submit_date: date | None, today: date) -> bool:
+    """An approval past EXPIRY_YEARS, judged on the label itself, so a Committee of Adjustment approval expires too."""
+    return group(status_desc, None) == APPROVED and not is_open(APPROVED, submit_date, today)
+
+
+def is_shown(g: str, status_desc: str | None, submit_date: date | None, today: date) -> bool:
+    """Drawn and counted: open in its group, and not an expired approval of any type."""
+    return is_open(g, submit_date, today) and not is_expired(status_desc, submit_date, today)
+
+
 def site_status(groups: Iterable[str]) -> str:
     return max(groups, key=RANK.__getitem__)

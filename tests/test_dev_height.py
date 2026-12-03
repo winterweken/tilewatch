@@ -33,3 +33,9 @@ def test_storeys_forms():
 def test_nothing_stated():
     assert parse("rear deck and minor variances") == DEFAULT and parse(None) == DEFAULT
     assert parse("") == DEFAULT
+
+
+def test_tallest_of_a_list_of_storeys():
+    # Final review: "45 and 38 storeys" read as 38.
+    assert parse("Two towers of 45 and 38 storeys with a 6-storey podium").storeys == 45
+    assert parse("towers of 29, 41 and 35-storeys").storeys == 41

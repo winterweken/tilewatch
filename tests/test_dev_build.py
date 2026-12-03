@@ -183,7 +183,7 @@ def test_builds_then_skips_unchanged(conn, tmp_path):
     out = tmp_path / "out"
     assert (out / "developments.pmtiles").exists()
     side = json.loads((out / "developments.json").read_text())
-    assert side["version"] == build.TILE_VERSION == 1 and len(side["content_sha256"]) == 64
+    assert side["version"] == build.TILE_VERSION == 2 and len(side["content_sha256"]) == 64
     assert side["built_at"] == "2026-12-03T09:00:00Z" and side["sites"] == 2
     assert side["by_status"] == {"under_review": 0, "approved": 0, "appealed": 1, "cofa": 1}
     assert (side["with_massing_changes"], side["not_placed"], side["outside_grid"], side["hidden_expired"],
@@ -282,3 +282,41 @@ def test_tile_sites_grouped_by_tile(conn, tmp_path, monkeypatch):
 
 def test_tile_sites_without_a_build_is_empty(conn, tmp_path):
     assert build.tile_sites(conn, tmp_path / "out") == {}
+
+
+def test_crossref_pending_when_the_latest_release_is_not_compared_yet(conn):
+    # Final review: "no changes (checked against 2025)" must not be claimed when the 2023→2025 pair never ran.
+    _pair(conn, "2022", "2023", "2023-12-08", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
+    conn.execute("INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, listed, first_seen) "
+                 "VALUES ('2025','2025-12-02','r','u','2025-12-02',1,'x')")
+    store(conn, app(1, submitted=date(2024, 5, 1)))
+    assert sites_from(conn, LOTS, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
+                                                                "pending": "2025"}
+
+
+def test_minor_variance_approvals_expire_too(conn):
+    # Final review: C of A approvals from 1999 were drawn as "changes coming".
+    store(conn, app(1, status="Approved", ftype="MV", submitted=date(2015, 1, 1)),
+          app(2, status="Under Review", ftype="MV", submitted=date(2015, 1, 1), at=(220, 20)))
+    r = sites_from(conn, LOTS, TODAY)
+    assert [s.status for s in r.sites] == ["cofa"] and r.hidden_expired == 1
+
+
+def test_layers_have_their_own_zooms_and_nothing_is_thinned(conn, tmp_path):
+    # Final review: the dots were dropped by rate below z13 and the blocks rode along in the city view.
+    store(conn, app(1))
+    seen = {}
+
+    def capture(cmd, **kw):
+        seen["argv"] = cmd
+        for i, a in enumerate(cmd):
+            if a == "-L":
+                name, path = cmd[i + 1].split(":", 1)
+                seen[name] = [json.loads(line) for line in Path(path).read_text().splitlines()]
+        Fake()(cmd)
+
+    _build(conn, tmp_path, capture)
+    assert seen["blocks"][0]["tippecanoe"] == {"minzoom": 13}
+    assert seen["dots"][0]["tippecanoe"] == {"maxzoom": 12}
+    argv = seen["argv"]
+    assert "-r1" in argv and not any("drop" in a for a in argv)

@@ -52,6 +52,10 @@ describe('crossrefLine', () => {
     expect(crossrefLine({ checked_against: '2025', releases: [] }))
       .toBe(`No massing changes on this lot since the application (checked against 2025). ${AFTER}`);
   });
+  it('says when the newest release is not compared yet', () => {
+    expect(crossrefLine({ checked_against: null, releases: [], pending: '2025' }))
+      .toBe('The 2025 massing release has not been compared yet, so changes on this lot are not known.');
+  });
   it('says when no release is newer', () => {
     expect(crossrefLine({ checked_against: null, releases: [] }))
       .toBe(`No massing release is newer than this application yet. ${AFTER}`);

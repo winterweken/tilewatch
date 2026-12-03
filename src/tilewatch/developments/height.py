@@ -41,6 +41,8 @@ _STATED = [
     re.compile(_N + _UNIT + r"\s*(?:tall|high|in height)\b"),
 ]
 _STOREYS = re.compile(r"\(?(\d{1,4})\)?\s*-?\s*" + _STOREY)
+# "45 and 38 storeys", "29, 41 and 35-storeys": every number in the list counts, so the tallest tower wins.
+_STOREY_LIST = re.compile(r"((?:\d{1,4}\s*(?:,|and|&)\s*)+\d{1,4})\s*-?\s*" + _STOREY)
 
 
 def _words_to_digits(text: str) -> str:
@@ -55,7 +57,8 @@ def parse(text: str | None) -> Height:
     if not text:
         return DEFAULT
     t = _words_to_digits(re.sub(r"(?<=\d),(?=\d{3})", "", text.casefold()))
-    counts = [int(n) for n in _STOREYS.findall(t) if 0 < int(n) <= MAX_STOREYS]
+    found = [*_STOREYS.findall(t), *(n for lst in _STOREY_LIST.findall(t) for n in re.findall(r"\d+", lst))]
+    counts = [int(n) for n in found if 0 < int(n) <= MAX_STOREYS]
     storeys = max(counts) if counts else None
     stated = [float(m) for p in _STATED for m in p.findall(t) if float(m) > 0]
     if stated:

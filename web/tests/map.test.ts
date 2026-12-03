@@ -212,10 +212,14 @@ describe('comingLine', () => {
 });
 
 describe('siteRow', () => {
-  it('reads address, status and height', () => expect(siteRow(site())).toBe('123 Front St W · Under review · 35 m'));
+  it('reads address, status and height with its source', () => {
+    expect(siteRow(site())).toBe('123 Front St W · Under review · 35 m stated');
+    expect(siteRow(site({ height: 176, height_src: 'from 55 storeys × 3.2 m' }))).toBe('123 Front St W · Under review · 176 m from 55 storeys');
+    expect(siteRow(site({ height: 3.2, height_src: 'not stated' }))).toBe('123 Front St W · Under review · height not stated');
+  });
   it('flags massing changes', () => {
-    const s = site({ height: 3.2, crossref: { checked_against: '2025', releases: [{ year: '2025', added: 1, reshaped: 0, removed: 0 }] } });
-    expect(siteRow(s)).toBe('123 Front St W · Under review · 3.2 m · massing changed');
+    const s = site({ crossref: { checked_against: '2025', releases: [{ year: '2025', added: 1, reshaped: 0, removed: 0 }] } });
+    expect(siteRow(s)).toBe('123 Front St W · Under review · 35 m stated · massing changed');
   });
 });
 

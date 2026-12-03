@@ -124,10 +124,19 @@ export function comingLine(sites: SiteEntry[]): string | null {
   return n ? `Changes coming: ${plural(n, 'site', 'sites')}` : null;
 }
 
+/** A height never stands without its source: "35 m stated", "176 m from 55 storeys", or "height not stated". */
+function heightShort(x: SiteEntry): string {
+  const src = x.height_src ?? '';
+  if (!src || src === 'not stated') return 'height not stated';
+  const m = `${Number(x.height.toFixed(1))} m`;
+  if (src.startsWith('stated')) return `${m} stated`;
+  const storeys = /^from (\d+) storeys/.exec(src);
+  return storeys ? `${m} from ${storeys[1]} storeys` : `${m} (${src})`;
+}
+
 /** One site in a tile's list: where, how far along, how tall, and whether the massing changed there since. */
 export function siteRow(x: SiteEntry): string {
-  const parts = [x.address || x.numbers[0] || `Site ${x.site_id}`, STATUS_LABEL[x.status] ?? x.status,
-    `${Number(x.height.toFixed(1))} m`];
+  const parts = [x.address || x.numbers[0] || `Site ${x.site_id}`, STATUS_LABEL[x.status] ?? x.status, heightShort(x)];
   if (x.crossref?.releases?.length) parts.push('massing changed');
   return parts.join(' · ');
 }

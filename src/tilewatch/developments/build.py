@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import shapely
 
-from tilewatch.compare import OUTSIDE, mercator, tile_of, to_lonlat
+from tilewatch.compare import METHOD_VERSION, OUTSIDE, mercator, tile_of, to_lonlat
 from tilewatch.developments import height, sites, status
 from tilewatch.developments.store import current_applications
 from tilewatch.events import iso
@@ -26,8 +26,12 @@ from tilewatch.sources.lots import Lots, read_lots
 DESCRIPTION_MAX = 300
 STEM = "developments"
 # Bump when the tippecanoe options or the feature properties change, so the next run rebuilds unchanged sites.
-TILE_VERSION = 1
+# 2: dots only to z12 and blocks only from z13, nothing dropped (v1 thinned the city-view dots to almost none).
+TILE_VERSION = 2
 MIN_ZOOM, MAX_ZOOM, MAX_TILE_BYTES = 10, 16, 100_000
+# Dots to this zoom, blocks after it; the map's DEV_BLOCK_MIN is DOTS_MAX + 1. No dropping: a tile over the byte cap
+# fails the build (the last good file stays) rather than silently leaving sites off the map.
+DOTS_MAX = 12
 TORONTO = ZoneInfo("America/Toronto")
 CLASSES = ("added", "reshaped", "removed")
 
@@ -92,12 +96,17 @@ class _Changes:
         self.classes = np.array([c for _, c, _ in rows], dtype=object)
         self.tree = shapely.STRtree(np.array([g for _, _, g in rows], dtype=object))
         self.latest = latest_release(conn)
+        # The cross-reference is only a check once the pair ending at the latest release is stored at this method.
+        self.compared = conn.execute("SELECT 1 FROM pairs WHERE new=? AND method=?",
+                                     (self.latest, METHOD_VERSION)).fetchone() is not None
 
     def crossref(self, shape: shapely.Geometry, submitted: date | None) -> dict:
         after = submitted or date.min
         latest_date = self.dates.get(self.latest)
         if latest_date is None or latest_date <= after:
             return {"checked_against": None, "releases": []}
+        if not self.compared:
+            return {"checked_against": None, "releases": [], "pending": self.latest}
         hits = self.tree.query(shape, predicate="intersects") if len(self.years) else np.array([], dtype=int)
         by_year: dict[str, dict[str, int]] = {}
         for i in hits:
@@ -110,10 +119,11 @@ class _Changes:
 
 def sites_from(conn, lots: Lots, today: date) -> SitesResult:
     listed = current_applications(conn)
-    open_apps = {rsn: (a, g) for rsn, (a, g) in listed.items() if status.is_open(g, a.submit_date, today)}
+    open_apps = {rsn: (a, g) for rsn, (a, g) in listed.items()
+                 if status.is_shown(g, a.status_desc, a.submit_date, today)}
     result = SitesResult([])
     result.hidden_expired = sum(1 for a, g in listed.values()
-                                if g == status.APPROVED and not status.is_open(g, a.submit_date, today))
+                                if g != status.LEFT_OUT and status.is_expired(a.status_desc, a.submit_date, today))
     result.unknown_labels = sorted({a.status_desc for a, _ in open_apps.values() if not status.is_known(a.status_desc)})
 
     owners, pts = [], []
@@ -160,8 +170,8 @@ class DevResult:
     error: str | None = None
 
 
-def _line(geometry, properties: dict) -> str:
-    return json.dumps({"type": "Feature", "geometry": geometry, "properties": properties},
+def _line(geometry, properties: dict, zooms: dict) -> str:
+    return json.dumps({"type": "Feature", "tippecanoe": zooms, "geometry": geometry, "properties": properties},
                       separators=(",", ":"), sort_keys=True)
 
 
@@ -171,9 +181,9 @@ def _features(s: Site) -> tuple[str, str]:
     b = _line(block, {"site_id": s.site_id, "status": s.status, "cofa": s.cofa, "height": s.height,
                       "height_src": s.height_src, "height_from": s.height_from,
                       "apps": json.dumps(s.apps, separators=(",", ":")),
-                      "crossref": json.dumps(s.crossref, separators=(",", ":"))})
+                      "crossref": json.dumps(s.crossref, separators=(",", ":"))}, {"minzoom": DOTS_MAX + 1})
     d = _line({"type": "Point", "coordinates": list(s.point_lonlat)},
-              {"site_id": s.site_id, "status": s.status, "cofa": s.cofa})
+              {"site_id": s.site_id, "status": s.status, "cofa": s.cofa}, {"maxzoom": DOTS_MAX})
     return b, d
 
 
@@ -234,7 +244,7 @@ def build_developments(conn, lots_path: Path | None, work_parent: Path, out_dir:
             files["blocks"].write_text("".join(b + "\n" for b in blocks))
             files["dots"].write_text("".join(d + "\n" for d in dots))
             cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), f"-Z{MIN_ZOOM}", f"-z{MAX_ZOOM}",
-                   f"--maximum-tile-bytes={MAX_TILE_BYTES}", "--drop-densest-as-needed", "-P", "--force", "-q"]
+                   f"--maximum-tile-bytes={MAX_TILE_BYTES}", "-r1", "-P", "--force", "-q"]
             for name, f in files.items():
                 cmd += ["-L", f"{name}:{f}"]
             run_fn(cmd, check=True, capture_output=True)

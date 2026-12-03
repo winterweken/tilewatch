@@ -139,7 +139,8 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       For each site, Tilewatch checks whether any massing release published after the application was submitted added,
       reshaped or removed a footprint on its lot.{dev && <> {fmt(dev.with_massing_changes)} sites have such a change.</>}
       A change can be this project being built, or something else on the same lot, so it is a pointer, not proof. When no
-      release is newer than the application, there is nothing to check yet.
+      release is newer than the application, there is nothing to check yet. When the newest release has been published but not
+      compared yet, the popup says so instead of claiming there were no changes.
     </p>
     <h2>When the City is down</h2>
     <p>

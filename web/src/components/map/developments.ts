@@ -57,9 +57,11 @@ export function devFilter(showCofa: boolean): FilterSpecification {
 }
 
 interface CrossRelease { year: string; added: number; reshaped: number; removed: number }
-export interface Crossref { checked_against: string | null; releases: CrossRelease[] }
+/** `pending`: the newest release is published but its comparison has not run, so nothing is known yet. */
+export interface Crossref { checked_against: string | null; releases: CrossRelease[]; pending?: string }
 
 export function crossrefLine(c: Crossref): string {
+  if (c.pending) return `The ${c.pending} massing release has not been compared yet, so changes on this lot are not known.`;
   if (c.releases.length) {
     const parts = c.releases.map((r) => {
       const counts = (['added', 'reshaped', 'removed'] as const).filter((k) => r[k] > 0).map((k) => `${r[k]} ${k}`);
@@ -96,7 +98,9 @@ function asCrossref(v: unknown): Crossref | null {
   if (!Array.isArray(releases)) return null;
   const rs = releases.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object').map((r) => ({
     year: str(r.year), added: num(r.added) ?? 0, reshaped: num(r.reshaped) ?? 0, removed: num(r.removed) ?? 0 }));
-  return { checked_against: typeof checked_against === 'string' ? checked_against : null, releases: rs };
+  const { pending } = v as Record<string, unknown>;
+  return { checked_against: typeof checked_against === 'string' ? checked_against : null, releases: rs,
+    ...(typeof pending === 'string' && pending ? { pending } : {}) };
 }
 
 function appLine(a: Record<string, unknown>): AppLine {
