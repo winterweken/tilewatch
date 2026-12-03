@@ -1,0 +1,67 @@
+"""A block's height from an application's description (main design: Block height, rules 1, 2 and 4).
+
+1. Metres stated for the building ("a height of 300 metres", "N-storey (232 metres", "35 m tall"); square metres
+   never count. With storeys also stated, under 2.5 m a storey means the metres are a part's height: set aside.
+2. Else the largest storey count x 3.2 m; counts over 120 are ignored.
+3. Else 3.2 m, not stated.
+"""
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+STOREY_M = 3.2
+MAX_STOREYS = 120
+PART_M_PER_STOREY = 2.5
+
+
+@dataclass(frozen=True)
+class Height:
+    metres: float
+    kind: Literal["stated", "storeys", "none"]
+    storeys: int | None
+
+
+DEFAULT = Height(STOREY_M, "none", None)
+
+_UNITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+         "ninety": 90}
+_WORD = re.compile(r"\b(?:(" + "|".join(_TENS) + r")(?:[- ](one|two|three|four|five|six|seven|eight|nine))?|("
+                   + "|".join(_UNITS[1:]) + r"))\b")
+_N = r"(\d+(?:\.\d+)?)"
+_UNIT = r"\s*(?:metres|meters|metre|meter|m)(?![a-z0-9²])"
+_STOREY = r"(?:storeys|storey|stories|story|sty)\b"
+_ABOUT = r"(?:approximately |approx\.? |about |up to |roughly )?"
+_STATED = [
+    re.compile(r"height of " + _ABOUT + _N + _UNIT),
+    re.compile(_STOREY + r"\s*\(\s*" + _ABOUT + _N + _UNIT),
+    # "55-storey mixed-use building (187 metres to the top of the mechanical penthouse)"
+    re.compile(r"\(\s*" + _ABOUT + _N + _UNIT + r"\s*(?:to the top|tall|high|in height|including)"),
+    re.compile(_N + _UNIT + r"\s*(?:tall|high|in height)\b"),
+]
+_STOREYS = re.compile(r"\(?(\d{1,4})\)?\s*-?\s*" + _STOREY)
+
+
+def _words_to_digits(text: str) -> str:
+    def sub(m: re.Match) -> str:
+        if m.group(3):
+            return str(_UNITS.index(m.group(3)))
+        return str(_TENS[m.group(1)] + (_UNITS.index(m.group(2)) if m.group(2) else 0))
+    return _WORD.sub(sub, text)
+
+
+def parse(text: str | None) -> Height:
+    if not text:
+        return DEFAULT
+    t = _words_to_digits(re.sub(r"(?<=\d),(?=\d{3})", "", text.casefold()))
+    counts = [int(n) for n in _STOREYS.findall(t) if 0 < int(n) <= MAX_STOREYS]
+    storeys = max(counts) if counts else None
+    stated = [float(m) for p in _STATED for m in p.findall(t) if float(m) > 0]
+    if stated:
+        metres = max(stated)
+        if storeys is None or metres / storeys >= PART_M_PER_STOREY:
+            return Height(round(metres, 1), "stated", storeys)
+    if storeys is not None:
+        return Height(round(storeys * STOREY_M, 1), "storeys", storeys)
+    return DEFAULT
