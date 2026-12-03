@@ -56,6 +56,15 @@ def _write_json(path: Path, data) -> None:
     os.replace(tmp, path)
 
 
+def _recorded_sha(sidecar: Path) -> str | None:
+    """The sha the last build recorded; a missing or corrupt sidecar counts as none, so the layer is rebuilt."""
+    try:
+        data = json.loads(sidecar.read_text())
+        return data.get("sha256") if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def _stderr(e: BaseException) -> str:
     err = getattr(e, "stderr", None)
     if not err:
@@ -73,7 +82,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
     sha = row["file_sha256"]
     pmtiles, sidecar = out_dir / "massing.pmtiles", out_dir / "massing.json"
     try:
-        if pmtiles.exists() and sidecar.exists() and json.loads(sidecar.read_text()).get("sha256") == sha:
+        if pmtiles.exists() and _recorded_sha(sidecar) == sha:
             return MassingResult("unchanged", year)
         out_dir.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix="massing-", dir=out_dir))
@@ -92,6 +101,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
         finally:
             shutil.rmtree(work, ignore_errors=True)
             (out_dir / "massing.pmtiles.tmp").unlink(missing_ok=True)
+            (out_dir / "massing.json.tmp").unlink(missing_ok=True)
         return MassingResult("built", year)
     except Exception as e:  # noqa: BLE001 - a failed layer must not stop the nightly run
         return MassingResult("failed", year, f"{type(e).__name__}: {e}{_stderr(e)}")

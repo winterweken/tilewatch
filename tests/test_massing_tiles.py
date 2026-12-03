@@ -83,6 +83,7 @@ def test_builds_then_skips_same_sha(tmp_path):
     side = json.loads((out / "massing.json").read_text())
     assert side == {"year": "2025", "sha256": "a", "buildings": 2, "built_at": "2026-12-03T09:00:00Z"}
     assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
+    assert "-Z13" in fake.argv and "-z16" in fake.argv
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
 
@@ -127,3 +128,22 @@ def test_null_sha_is_no_release(tmp_path):
     conn, raw, out = _setup(tmp_path, sha=None)
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "no_release"
 
+
+
+def test_corrupt_sidecar_rebuilds(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    fake = Fake()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    (out / "massing.json").write_text('{"year": "20')
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
+    assert fake.calls == 2
+    assert json.loads((out / "massing.json").read_text())["sha256"] == "a"
+
+
+def test_missing_pmtiles_rebuilds_despite_matching_sha(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    fake = Fake()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    (out / "massing.pmtiles").unlink()
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
+    assert fake.calls == 2 and (out / "massing.pmtiles").exists()
