@@ -4,6 +4,7 @@ import shapely
 
 from tilewatch.compare import (
     OUTSIDE,
+    changed_geoms,
     compare,
     from_polygons,
     mercator,
@@ -206,3 +207,13 @@ def test_fields_are_read_by_name_not_position(tmp_path):
                      {"MAX_HEIGHT": [10.0], "AVG_HEIGHT": [20.0], "HEIGHT_MSL": [30.0], "SURF_ELEV": [40.0]})
     r = load_release("2025", z)
     assert (r.avg_height[0], r.max_height[0], r.height_msl[0], r.surf_elev[0]) == (20, 10, 30, 40)
+
+
+def test_changed_geoms_classes():
+    old = rel("a", [box(0, 0, 10, 10), box(100, 0, 110, 10), box(200, 0, 210, 10)])
+    new = rel("b", [box(0, 0, 10, 10), box(102.5, 0, 112.5, 10), box(50, 0, 60, 10)])
+    r = compare(old, new)
+    out = changed_geoms(old, new, r)
+    assert [c for c, _ in out] == ["reshaped", "added", "removed"]
+    assert shapely.from_wkb(out[1][1]).equals(box(50, 0, 60, 10))
+    assert shapely.from_wkb(out[2][1]).equals(box(200, 0, 210, 10))

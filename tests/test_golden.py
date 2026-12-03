@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from conftest import client_for
-from tilewatch.compare import OUTSIDE, compare, load_release, tile_counts
+from tilewatch.compare import OUTSIDE, changed_geoms, compare, load_release, tile_counts
 from tilewatch.sources.tile_index import fetch_index
 
 GOLDEN = Path(os.environ.get("TILEWATCH_GOLDEN_DIR", "/nonexistent"))
@@ -34,7 +34,11 @@ def _tiles():
 def test_2023_to_2025_reproduces_the_post():
     t0 = time.time()
     old, new = load_release("2023", GOLDEN / "2023.zip"), load_release("2025", GOLDEN / "2025.zip")
-    c = tile_counts(old, new, compare(old, new), _tiles())
+    r = compare(old, new)
+    c = tile_counts(old, new, r, _tiles())
+    stored = changed_geoms(old, new, r)
+    assert {k: sum(1 for cls, _ in stored if cls == k) for k in ("added", "reshaped", "removed")} == {
+        "added": 2149, "reshaped": 122, "removed": 365}
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e6 if sys.platform == "darwin" else 1e3)
     print(f"\ngolden: {time.time() - t0:.1f} s, peak RSS {rss:.0f} MB, "
           f"{len(old.geoms)} → {len(new.geoms)} polygons")
