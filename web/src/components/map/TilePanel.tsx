@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { eventTitle } from '../../lib/events';
 import {
-  comingLine, day, detailFor, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteRow, sortSites, verdictLine,
+  builtLine, comingLine, day, detailFor, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteRow, sortSites, verdictLine,
   type TileDetail,
 } from './panel';
 
@@ -44,7 +44,8 @@ export default function TilePanel({ name, detail: fetched, onClose }: Props) {
           ))}
           {detail.sites && detail.sites.length > 0 && (
             <section className="tw-file">
-              <h3 className="tw-pane__kicker">Development applications</h3>
+              <h3 className="tw-pane__kicker">Developments</h3>
+              {builtLine(detail.sites) && <p className="tw-pane__verdict">{builtLine(detail.sites)}</p>}
               {comingLine(detail.sites) && <p className="tw-pane__verdict">{comingLine(detail.sites)}</p>}
               <ul className="tw-panel__sites">
                 {sortSites(detail.sites).slice(0, PANEL_SITES).map((x) => {

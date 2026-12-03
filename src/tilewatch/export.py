@@ -106,7 +106,7 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     years = known_years(conn)
     by_tile = _pair_counts(conn)
     sites_by_tile = tile_sites(conn, out_dir)
-    coming_tiles = coming_sites = 0
+    coming_tiles = coming_sites = built_tiles = built_sites = 0
     features, skp_ed, dwg_ed, folders = [], Counter(), Counter(), Counter()
     skp_v, dwg_v = Counter(dict.fromkeys(VERDICTS, 0)), Counter(dict.fromkeys(VERDICTS, 0))
     for name in sorted(tiles):
@@ -124,12 +124,18 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
                             (name, MAX_TILE_EVENTS)).fetchall()
         events = [_event(r) for r in rows]
         sites = sites_by_tile.get(name, [])
-        coming = sum(1 for x in sites if not x.get("cofa"))  # the badge counts what the map shows by default
+        # "Changes coming": an open application that is not C of A, or a permit under construction (a sites file from
+        # before permits has no `coming`: its non-C of A sites count). "Built since release": a recently built permit.
+        coming = sum(1 for x in sites if x.get("coming", not x.get("cofa")))
+        built = sum(1 for x in sites if x.get("built"))
         coming_tiles += coming > 0
         coming_sites += coming
+        built_tiles += built > 0
+        built_sites += built
         features.append({"type": "Feature", "geometry": t.outline,
                          "properties": {"name": name, "folder": folder, "skp": skp, "dwg": dwg,
-                                        "event_count": len(events), "coming": coming}})
+                                        "event_count": len(events), "coming": coming,
+                                        "built": built}})
         _write(out_dir / "tiles" / f"{name}.json",
                {"name": name, "folder": folder,
                 "skp": {**skp, "history": skp_hist, "verdict": skp_verdict},
@@ -150,6 +156,7 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         "skp_by_verdict": {k: skp_v[k] for k in VERDICTS},
         "dwg_by_verdict": {k: dwg_v[k] for k in VERDICTS},
         "pairs": _pair_totals(by_tile),
-        "developments": {"coming_tiles": coming_tiles, "coming_sites": coming_sites},
+        "developments": {"coming_tiles": coming_tiles, "coming_sites": coming_sites, "built_tiles": built_tiles,
+                         "built_sites": built_sites},
     })
     _write(out_dir / "status.json", _status(conn, now))

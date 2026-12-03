@@ -13,10 +13,14 @@ def offline_developments(monkeypatch):
     """Keep every CLI test off the City's servers: the applications, lots and developments steps are faked unless a
     test sets its own."""
     from tilewatch.developments.build import DevResult
+    from tilewatch.developments.permit_store import PermitRunResult
     from tilewatch.developments.store import AppRunResult
     from tilewatch.sources.lots import LotsResult
 
     monkeypatch.setattr(cli, "run_applications", lambda *a, **kw: AppRunResult(False, 0, 0, False))
+    monkeypatch.setattr(cli, "run_permits", lambda *a, **kw: PermitRunResult(False, 0, 0, "offline"))
+    monkeypatch.setattr(cli, "watch_labels", lambda *a, **kw: [])
+    monkeypatch.setattr(cli, "refresh_address_points", lambda *a, **kw: LotsResult("failed", "offline"))
     monkeypatch.setattr(cli, "refresh_lots", lambda *a, **kw: LotsResult("failed", "offline"))
     monkeypatch.setattr(cli, "build_developments", lambda *a, **kw: DevResult("no_lots"))
 
@@ -134,19 +138,30 @@ def test_cli_run_order(tmp_path, monkeypatch, capsys):
         seen["lots_dir"] = raw_dir
         return LotsResult("current")
 
-    def dev(conn, lots_path, work_parent, out_dir, now):
+    def dev(conn, lots_path, address_path, work_parent, out_dir, now):
         seen["work_parent"] = work_parent
+        seen["address_path"] = address_path
         return DevResult("built", 4210, None)
 
+    def addresses(conn, client, now, raw_dir):
+        seen["address_dir"] = raw_dir
+        return LotsResult("downloaded")
+
+    from tilewatch.developments.permit_store import PermitRunResult
+    monkeypatch.setattr(cli, "run_permits", lambda conn, client, now: PermitRunResult(True, 2, 1456))
+    monkeypatch.setattr(cli, "watch_labels", lambda conn, client, now: seen.setdefault("labels", True) and [])
+    monkeypatch.setattr(cli, "refresh_address_points", addresses)
     monkeypatch.setattr(cli, "refresh_lots", lots)
     monkeypatch.setattr(cli, "build_developments", dev)
     assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
     out = capsys.readouterr().out
     lines = ["releases FAILED", "massing unchanged: 2025", "applications ok: 15483 rows, 3 events",
-             "lots current", "developments built: 4210 sites"]
+             "permits ok: 1456 permits, 2 events", "address points downloaded", "lots current",
+             "developments built: 4210 sites"]
     positions = [out.index(x) for x in lines]
     assert positions == sorted(positions)
-    assert seen == {"lots_dir": tmp_path / "raw" / "lots", "work_parent": tmp_path}
+    assert seen == {"lots_dir": tmp_path / "raw" / "lots", "address_dir": tmp_path / "raw" / "address_points",
+                    "labels": True, "work_parent": tmp_path, "address_path": None}
 
     def crash(*a, **kw):
         raise RuntimeError("unexpected")

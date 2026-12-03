@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import math
 import subprocess
@@ -54,7 +55,7 @@ def test_height_from_newest_open_application(conn):
     store(conn, app(1, text="11 storey (35m)", submitted=date(2023, 1, 1)),
           app(2, text="revised: a height of 50 metres", submitted=date(2025, 1, 1)),
           app(3, text="landscaping only", submitted=date(2026, 1, 1)))
-    r = sites_from(conn, LOTS, TODAY)
+    r = sites_from(conn, LOTS, None, TODAY)
     assert len(r.sites) == 1
     s = r.sites[0]
     assert (s.height, s.height_src, s.height_from) == (50.0, "stated: 50 m", "N2")
@@ -63,26 +64,26 @@ def test_height_from_newest_open_application(conn):
 
 def test_storeys_source_label(conn):
     store(conn, app(1, text="a 55-storey tower"))
-    s = sites_from(conn, LOTS, TODAY).sites[0]
+    s = sites_from(conn, LOTS, None, TODAY).sites[0]
     assert (s.height, s.height_src) == (176.0, "from 55 storeys × 3.2 m")
 
 
 def test_expired_approval_not_drawn_and_counted(conn):
     store(conn, app(1, status="Council Approved", submitted=date(2015, 1, 1)))
-    r = sites_from(conn, LOTS, TODAY)
+    r = sites_from(conn, LOTS, None, TODAY)
     assert r.sites == [] and r.hidden_expired == 1
 
 
 def test_cofa_only_site(conn):
     store(conn, app(1, status="Approved", ftype="MV", text="a 4-storey addition"))
-    s = sites_from(conn, LOTS, TODAY).sites[0]
+    s = sites_from(conn, LOTS, None, TODAY).sites[0]
     assert s.cofa and s.status == "cofa" and (s.height, s.height_src) == (3.2, "not stated")
 
 
 def test_status_and_merge_and_not_placed(conn):
     store(conn, app(1, status="TLAB Appeal"), app(2, status="Council Approved", at=(30, 30)),
           app(3, at=(220, 20)), app(4, at=(900, 900)))
-    r = sites_from(conn, LOTS, TODAY)
+    r = sites_from(conn, LOTS, None, TODAY)
     assert [s.status for s in r.sites] == ["appealed", "under_review"]
     assert r.not_placed == 1
     assert r.sites[0].site_id == 1 and r.sites[1].site_id == 2
@@ -90,7 +91,7 @@ def test_status_and_merge_and_not_placed(conn):
 
 def test_block_and_point_and_tile(conn):
     store(conn, app(1))
-    s = sites_from(conn, LOTS, TODAY).sites[0]
+    s = sites_from(conn, LOTS, None, TODAY).sites[0]
     assert s.block.area >= 0.9 * 60 * 40 and s.tile == OUTSIDE
     lon, lat = s.point_lonlat
     assert -79.5 < lon < -79.3 and 43.6 < lat < 43.7
@@ -116,7 +117,7 @@ def test_crossref_after_submit_only(conn):
     _pair(conn, "2023", "2025", "2025-12-02", "removed", inside)
     _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))  # elsewhere
     store(conn, app(1, submitted=date(2024, 5, 1)))
-    s = sites_from(conn, LOTS, TODAY).sites[0]
+    s = sites_from(conn, LOTS, None, TODAY).sites[0]
     assert s.crossref == {"checked_against": "2025",
                           "releases": [{"year": "2025", "added": 1, "reshaped": 0, "removed": 1}]}
 
@@ -124,7 +125,7 @@ def test_crossref_after_submit_only(conn):
 def test_crossref_no_changes_and_no_newer_release(conn):
     _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
     store(conn, app(1, submitted=date(2024, 5, 1)), app(2, at=(220, 20), submitted=date(2026, 1, 1)))
-    a, b = sites_from(conn, LOTS, TODAY).sites
+    a, b = sites_from(conn, LOTS, None, TODAY).sites
     assert a.crossref == {"checked_against": "2025", "releases": []}
     assert b.crossref == {"checked_against": None, "releases": []}
 
@@ -132,25 +133,25 @@ def test_crossref_no_changes_and_no_newer_release(conn):
 def test_unlisted_application_not_drawn(conn):
     store(conn, app(1))
     conn.execute("UPDATE applications SET listed=0")
-    assert sites_from(conn, LOTS, TODAY).sites == []
+    assert sites_from(conn, LOTS, None, TODAY).sites == []
 
 
 def test_description_is_cut(conn):
     store(conn, app(1, text="x" * 400))
-    d = sites_from(conn, LOTS, TODAY).sites[0].apps[0]["description"]
+    d = sites_from(conn, LOTS, None, TODAY).sites[0].apps[0]["description"]
     assert len(d) == 301 and d.endswith("…")
 
 
 def test_unknown_labels_listed(conn):
     store(conn, app(1, status="Brand New Label"))
-    assert sites_from(conn, LOTS, TODAY).unknown_labels == ["Brand New Label"]
+    assert sites_from(conn, LOTS, None, TODAY).unknown_labels == ["Brand New Label"]
 
 
 
 def test_minor_variance_never_sets_a_mixed_sites_height(conn):
     store(conn, app(1, text="a 40-storey tower", submitted=date(2024, 1, 1)),
           app(2, ftype="MV", status="Under Review", text="a 3-storey rear addition", submitted=date(2026, 1, 1)))
-    s = sites_from(conn, LOTS, TODAY).sites[0]
+    s = sites_from(conn, LOTS, None, TODAY).sites[0]
     assert not s.cofa and (s.height, s.height_from) == (128.0, "N1")
 
 
@@ -176,7 +177,7 @@ class Fake:
 
 
 def _build(conn, tmp_path, fake, lots=LOTS):
-    return build.build_developments(conn, tmp_path / "lots.gpkg", tmp_path / "home", tmp_path / "out", NOW,
+    return build.build_developments(conn, tmp_path / "lots.gpkg", None, tmp_path / "home", tmp_path / "out", NOW,
                                     run_fn=fake, read_fn=lambda p: lots)
 
 
@@ -189,9 +190,10 @@ def test_builds_then_skips_unchanged(conn, tmp_path):
     out = tmp_path / "out"
     assert (out / "developments.pmtiles").exists()
     side = json.loads((out / "developments.json").read_text())
-    assert side["version"] == build.TILE_VERSION == 2 and len(side["content_sha256"]) == 64
+    assert side["version"] == build.TILE_VERSION == 3 and len(side["content_sha256"]) == 64
     assert side["built_at"] == "2026-12-03T09:00:00Z" and side["sites"] == 2
-    assert side["by_status"] == {"under_review": 0, "approved": 0, "appealed": 1, "cofa": 1}
+    assert side["by_status"] == {"under_construction": 0, "recently_built": 0, "under_review": 0, "approved": 0,
+                                 "appealed": 1, "cofa": 1}
     assert (side["with_massing_changes"], side["not_placed"], side["outside_grid"], side["hidden_expired"],
             side["unknown_labels"]) == (0, 0, 2, 1, [])
     assert "Council Approved" in side["status_lists"]["approved"] and "Withdrawn" in side["status_lists"]["left_out"]
@@ -265,7 +267,7 @@ def test_failure_keeps_last_pair(conn, tmp_path):
 def test_no_lots_is_no_lots(conn, tmp_path):
     store(conn, app(1))
     fake = Fake()
-    r = build.build_developments(conn, None, tmp_path / "home", tmp_path / "out", NOW, run_fn=fake)
+    r = build.build_developments(conn, None, None, tmp_path / "home", tmp_path / "out", NOW, run_fn=fake)
     assert (r.status, r.sites) == ("no_lots", 0) and fake.calls == 0
     assert not (tmp_path / "out" / "developments.json").exists()
 
@@ -279,7 +281,8 @@ def test_tile_sites_grouped_by_tile(conn, tmp_path, monkeypatch):
     by_tile = build.tile_sites(conn, tmp_path / "out")
     assert sorted(by_tile) == ["48N", OUTSIDE]
     (s,) = by_tile["48N"]
-    assert set(s) == {"site_id", "status", "cofa", "height", "height_src", "numbers", "address", "at", "crossref"}
+    assert set(s) == {"site_id", "status", "cofa", "height", "height_src", "numbers", "address", "at", "crossref",
+                      "permits", "built", "coming"}
     assert s["numbers"] == ["N1"] and s["address"] == "1 Front St W" and s["height"] == 176.0
     lon, lat, z = s["at"].split(",")
     assert z == "17" and len(lon.split(".")[1]) == 6 and len(lat.split(".")[1]) == 6
@@ -295,7 +298,7 @@ def test_crossref_pending_when_the_latest_release_is_not_compared_yet(conn):
     _pair(conn, "2022", "2023", "2023-12-08", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
     _release(conn, "2025", "2025-12-02")
     store(conn, app(1, submitted=date(2024, 5, 1)))
-    assert sites_from(conn, LOTS, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
+    assert sites_from(conn, LOTS, None, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
                                                                 "pending": "2025"}
 
 
@@ -303,7 +306,7 @@ def test_minor_variance_approvals_expire_too(conn):
     # Final review: C of A approvals from 1999 were drawn as "changes coming".
     store(conn, app(1, status="Approved", ftype="MV", submitted=date(2015, 1, 1)),
           app(2, status="Under Review", ftype="MV", submitted=date(2015, 1, 1), at=(220, 20)))
-    r = sites_from(conn, LOTS, TODAY)
+    r = sites_from(conn, LOTS, None, TODAY)
     assert [s.status for s in r.sites] == ["cofa"] and r.hidden_expired == 1
 
 
@@ -333,7 +336,7 @@ def test_crossref_pending_when_an_earlier_pair_is_missing(conn):
     _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
     _release(conn, "2022", "2022-11-01")
     store(conn, app(1, submitted=date(2023, 1, 1)), app(2, at=(220, 20), submitted=date(2024, 5, 1)))
-    a, b = sites_from(conn, LOTS, TODAY).sites
+    a, b = sites_from(conn, LOTS, None, TODAY).sites
     assert a.crossref == {"checked_against": None, "releases": [], "pending": "2023"}
     assert b.crossref == {"checked_against": "2025", "releases": []}
 
@@ -343,7 +346,7 @@ def test_crossref_pending_when_a_release_was_replaced(conn):
     _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 5, Y0 + 5, X0 + 15, Y0 + 15))
     conn.execute("UPDATE releases SET file_sha256='sha2025-new' WHERE year='2025'")
     store(conn, app(1, submitted=date(2024, 5, 1)))
-    assert sites_from(conn, LOTS, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
+    assert sites_from(conn, LOTS, None, TODAY).sites[0].crossref == {"checked_against": None, "releases": [],
                                                                 "pending": "2025"}
 
 
@@ -358,3 +361,216 @@ def test_sites_file_follows_a_tile_index_change(conn, tmp_path, monkeypatch):
                                             list(lonlat(-10, 60)), list(lonlat(-10, -10))]]}})()})
     assert _build(conn, tmp_path, fake).status == "built"
     assert sorted(build.tile_sites(conn, tmp_path / "out")) == ["48N"]
+
+
+
+# --- permits on the layer (permits design) ----------------------------------------------------------------------
+
+from tilewatch.developments import permit_store
+from tilewatch.sources.address_points import AddressPoints
+from tilewatch.sources.permits import Permit
+
+
+def permit(n, geo_id=1, stage="under_construction", issued=date(2022, 3, 1), completed=None, work="New Building",
+           text="Construct a building", area=0.0):
+    return Permit(number=n, table="cleared" if stage == "recently_built" else "active", permit_type="New Building",
+                  structure_type="Apartment Building", work=work,
+                  status="Closed" if stage == "recently_built" else "Inspection", geo_id=geo_id, street_num="10",
+                  street_name="FRONT", street_type="ST", street_dir="W", issued=issued, completed=completed,
+                  description=text, height_text=text, floor_area=area)
+
+
+def store_permit(conn, p, stage="under_construction", in_release=None):
+    conn.execute("INSERT INTO permits (number, record, stage, built_once, in_release, listed, first_seen, last_seen) "
+                 "VALUES (?,?,?,?,?,1,?,?)",
+                 (p.number, json.dumps(p.as_record()), stage, int(stage == "recently_built"), in_release,
+                  "2020-01-01T00:00:00Z", "2026-12-03T09:00:00Z"))
+
+
+def built(conn, n="P1", geo_id=1, **kw):
+    p = permit(n, geo_id=geo_id, stage="recently_built", completed=date(2025, 6, 1), **kw)
+    store_permit(conn, p, "recently_built")
+    return p
+
+
+# Address point 1 on the first lot, 2 on the second.
+AP = AddressPoints(np.array([1, 2], dtype=np.int64), np.array(["10 FRONT ST W", "99 KING ST E"], dtype=object),
+                   shapely.points([X0 + 20, X0 + 220], [Y0 + 20, Y0 + 20]))
+ON_LOT = box(X0 + 5, Y0 + 5, X0 + 15, Y0 + 15)
+
+
+def test_permit_and_application_on_one_lot_merge(conn):
+    store(conn, app(1))
+    store_permit(conn, permit("P1"))
+    (s,) = sites_from(conn, LOTS, AP, TODAY).sites
+    assert s.status == "under_construction" and s.coming and not s.built
+    assert [a["number"] for a in s.apps] == ["N1"]
+    assert s.permits == [{"number": "P1", "work": "New Building", "structure": "Apartment Building",
+                          "status": "Inspection", "issued": "2022-03-01", "completed": None,
+                          "address": "10 FRONT ST W", "description": "Construct a building"}]
+
+
+def test_recently_built_moves_out_after_a_release_published_after_issue(conn):
+    _pair(conn, "2023", "2025", "2025-12-02", "added", ON_LOT)
+    built(conn)
+    r = sites_from(conn, LOTS, AP, TODAY)
+    assert r.sites == [] and r.moves == [("P1", "2025", "10 FRONT ST W")]
+
+
+def test_change_in_a_release_before_issue_does_not_move(conn):
+    _pair(conn, "2022", "2023", "2023-12-08", "added", ON_LOT)
+    _pair(conn, "2023", "2025", "2025-12-02", "added", box(X0 + 500, Y0, X0 + 510, Y0 + 10))
+    built(conn, issued=date(2024, 1, 1))
+    r = sites_from(conn, LOTS, AP, TODAY)
+    assert r.moves == [] and r.sites[0].status == "recently_built" and r.sites[0].built
+
+
+def test_removed_only_does_not_move(conn):
+    _pair(conn, "2023", "2025", "2025-12-02", "removed", ON_LOT)
+    built(conn)
+    r = sites_from(conn, LOTS, AP, TODAY)
+    assert r.moves == [] and len(r.sites) == 1
+
+
+def test_missing_pair_keeps_the_permit(conn):
+    _pair(conn, "2022", "2023", "2023-12-08", "added", ON_LOT)
+    _release(conn, "2025", "2025-12-02")  # 2023→2025 never computed
+    built(conn)
+    r = sites_from(conn, LOTS, AP, TODAY)
+    assert r.moves == [] and len(r.sites) == 1
+
+
+def test_mixed_site_rebuilt_from_what_remains(conn):
+    _pair(conn, "2023", "2025", "2025-12-02", "added", ON_LOT)
+    built(conn, text="a 30-storey tower")
+    store(conn, app(1, text="a 6-storey building"))
+    r = sites_from(conn, LOTS, AP, TODAY)
+    (s,) = r.sites
+    assert (s.status, s.built, s.coming, s.permits, s.height) == ("under_review", False, True, [], 19.2)
+    assert len(r.moves) == 1
+
+
+def test_only_minor_variances_left_is_a_cofa_site(conn):
+    _pair(conn, "2023", "2025", "2025-12-02", "added", ON_LOT)
+    built(conn)
+    store(conn, app(1, status="Approved", ftype="MV"))
+    (s,) = sites_from(conn, LOTS, AP, TODAY).sites
+    assert (s.status, s.cofa, s.coming, s.built) == ("cofa", True, False, False)
+
+
+def test_both_badges_on_one_site(conn):
+    built(conn)
+    store(conn, app(1))
+    (s,) = sites_from(conn, LOTS, AP, TODAY).sites
+    assert s.status == "recently_built" and s.built and s.coming and not s.cofa
+
+
+def test_moves_reported_once(conn, tmp_path):
+    _pair(conn, "2023", "2025", "2025-12-02", "added", ON_LOT)
+    built(conn)
+    store(conn, app(1, at=(220, 20)))
+
+    def run():
+        return build.build_developments(conn, tmp_path / "lots.gpkg", tmp_path / "ap.gpkg", tmp_path / "home",
+                                        tmp_path / "out", NOW, run_fn=Fake(), read_fn=lambda p: LOTS,
+                                        read_addr_fn=lambda p: AP)
+
+    assert run().status == "built"
+    assert run().status == "unchanged"
+    rows = conn.execute("SELECT subject, after FROM events WHERE kind='site_in_release'").fetchall()
+    assert [(r["subject"], json.loads(r["after"])) for r in rows] == [
+        ("P1", {"year": "2025", "address": "10 FRONT ST W"})]
+    assert permit_store.in_release_count(conn) == 1
+    side = json.loads((tmp_path / "out" / "developments.json").read_text())
+    assert side["in_release"] == 1
+
+
+def test_permit_height_used_before_application_height(conn):
+    store(conn, app(1, text="a 40-storey tower"))
+    store_permit(conn, permit("P1", text="Construct a 23-storey residential building"))
+    s = sites_from(conn, LOTS, AP, TODAY).sites[0]
+    assert (s.height, s.height_src, s.height_from) == (73.6, "from 23 storeys × 3.2 m", "P1")
+
+
+def test_floor_area_height_over_the_block(conn):
+    store_permit(conn, permit("P1", area=12_000.0))
+    s = sites_from(conn, LOTS, AP, TODAY).sites[0]
+    ground = 60 * 40 / K**2  # the block fills the 60 × 40 Mercator-unit lot: about 1,256 m² on the ground
+    assert s.height_src == "from 12,000 m² floor area over the block" and s.height_from == "P1"
+    assert s.height == 3.2 * math.ceil(12_000 / ground) == 32.0
+
+
+def test_application_storeys_come_before_permit_floor_area(conn):
+    store(conn, app(1, text="a 40-storey tower"))
+    store_permit(conn, permit("P1", area=12_000.0))
+    s = sites_from(conn, LOTS, AP, TODAY).sites[0]
+    assert (s.height, s.height_src, s.height_from) == (128.0, "from 40 storeys × 3.2 m", app(1).number)
+
+
+def test_permits_without_address_points_are_not_placed(conn):
+    store(conn, app(1))
+    store_permit(conn, permit("P1"))
+    store_permit(conn, permit("P2", geo_id=None))
+    r = sites_from(conn, LOTS, None, TODAY)
+    assert r.permits_not_placed == 2 and r.sites[0].permits == []
+
+
+def test_permit_off_every_lot_is_not_placed(conn):
+    far = AddressPoints(np.array([1], dtype=np.int64), np.array(["X"], dtype=object),
+                        shapely.points([X0 + 900], [Y0 + 900]))
+    store_permit(conn, permit("P1"))
+    r = sites_from(conn, LOTS, far, TODAY)
+    assert r.sites == [] and r.permits_not_placed == 1
+
+
+def test_already_moved_permit_not_drawn(conn):
+    p = permit("P1", stage="recently_built", completed=date(2025, 6, 1))
+    store_permit(conn, p, "recently_built", in_release="2025")
+    assert sites_from(conn, LOTS, AP, TODAY).sites == []
+
+
+def test_sidecar_counts(conn, tmp_path):
+    store_permit(conn, permit("P1"))
+    built(conn, "P2", geo_id=2)
+    store_permit(conn, permit("P3", stage="recently_built", completed=date(2019, 1, 1)), "aged_out")
+    store_permit(conn, dataclasses.replace(permit("P4", geo_id=None), street_name="NOWHERE"))
+    build.build_developments(conn, tmp_path / "lots.gpkg", tmp_path / "ap.gpkg", tmp_path / "home", tmp_path / "out",
+                             NOW, run_fn=Fake(), read_fn=lambda p: LOTS, read_addr_fn=lambda p: AP)
+    side = json.loads((tmp_path / "out" / "developments.json").read_text())
+    assert side["by_status"] == {"under_construction": 1, "recently_built": 1, "under_review": 0, "approved": 0,
+                                 "appealed": 0, "cofa": 0}
+    assert (side["built_since_release"], side["permits_not_placed"], side["aged_out"], side["in_release"]) == (
+        1, 1, 1, 0)
+    assert side["unknown_permit_labels"] == {"work": [], "status": []}
+
+
+def test_block_features_carry_permits(conn, tmp_path):
+    store_permit(conn, permit("P1"))
+    seen = {}
+
+    def capture(cmd, **kw):
+        for i, a in enumerate(cmd):
+            if a == "-L":
+                name, path = cmd[i + 1].split(":", 1)
+                seen[name] = [json.loads(line) for line in Path(path).read_text().splitlines()]
+        Fake()(cmd)
+
+    build.build_developments(conn, tmp_path / "lots.gpkg", tmp_path / "ap.gpkg", tmp_path / "home", tmp_path / "out",
+                             NOW, run_fn=capture, read_fn=lambda p: LOTS, read_addr_fn=lambda p: AP)
+    (b,) = seen["blocks"]
+    assert json.loads(b["properties"]["permits"])[0]["number"] == "P1"
+    assert json.loads(b["properties"]["apps"]) == []
+    entry = build.tile_sites(conn, tmp_path / "out")[OUTSIDE][0]
+    assert (entry["permits"], entry["numbers"], entry["built"], entry["coming"], entry["address"]) == (
+        ["P1"], [], False, True, "10 FRONT ST W")
+
+
+def test_tile_version_3_rebuilds(conn, tmp_path):
+    store(conn, app(1))
+    fake = Fake()
+    _build(conn, tmp_path, fake)
+    sidecar = tmp_path / "out" / "developments.json"
+    side = json.loads(sidecar.read_text())
+    side["version"] = 2
+    sidecar.write_text(json.dumps(side))
+    assert _build(conn, tmp_path, fake).status == "built" and fake.calls == 2

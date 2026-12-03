@@ -8,11 +8,13 @@ from pathlib import Path
 from tilewatch import db
 from tilewatch.config import Paths
 from tilewatch.developments.build import build_developments
+from tilewatch.developments.permit_store import run_permits, watch_labels
 from tilewatch.developments.store import run_applications
 from tilewatch.export import export
 from tilewatch.massing_tiles import build_massing
 from tilewatch.observe import backfill, run_observe
 from tilewatch.release_watch import run_releases
+from tilewatch.sources.address_points import current_address_path, refresh_address_points
 from tilewatch.sources.lots import current_lots_path, refresh_lots
 from tilewatch.sources.massing import fetch_releases
 from tilewatch.sources.tile_files import head_many, make_client
@@ -76,9 +78,17 @@ def main(argv: list[str] | None = None) -> int:
                       lambda r: f"massing {r.status}: {r.year or '-'}")
                 _step("applications", lambda: run_applications(conn, client, now),
                       lambda r: f"applications {'ok' if r.ok else 'FAILED'}: {r.applications} rows, {r.events} events")
+                _step("permits", lambda: run_permits(conn, client, now),
+                      lambda r: f"permits {'ok' if r.ok else 'FAILED'}: {r.permits} permits, {r.events} events")
+                _step("permit labels", lambda: watch_labels(conn, client, now),
+                      lambda r: f"permit labels: {len(r)} new unknown" + (f" ({', '.join(r)})" if r else ""))
+                _step("address points",
+                      lambda: refresh_address_points(conn, client, now, paths.raw / "address_points"),
+                      lambda r: f"address points {r.status}")
                 _step("lots", lambda: refresh_lots(conn, client, now, paths.raw / "lots"), lambda r: f"lots {r.status}")
                 _step("developments",
-                      lambda: build_developments(conn, current_lots_path(conn), paths.home, args.out, now),
+                      lambda: build_developments(conn, current_lots_path(conn), current_address_path(conn), paths.home,
+                                                 args.out, now),
                       lambda r: f"developments {r.status}: {r.sites} sites")
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)

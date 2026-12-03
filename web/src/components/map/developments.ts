@@ -16,24 +16,35 @@ export interface DevInfo {
   /** The status lists by group, and the application types counted as minor variances or consents. */
   status_lists?: Record<string, string[]>;
   cofa_types?: string[];
+  /** Building permits (absent in a sidecar from before them). */
+  built_since_release?: number;
+  in_release?: number;
+  aged_out?: number;
+  permits_not_placed?: number;
+  unknown_permit_labels?: { work: string[]; status: string[] };
 }
 
-export const STATUS_ORDER = ['appealed', 'under_review', 'approved', 'cofa'] as const;
+/** Physical first: what is being built, then what was built, then the applications by how contested they are. */
+export const STATUS_ORDER = ['under_construction', 'recently_built', 'appealed', 'under_review', 'approved', 'cofa'] as const;
 export type Status = (typeof STATUS_ORDER)[number];
 
 export const STATUS_LABEL: Record<Status, string> = {
-  appealed: 'Appealed', under_review: 'Under review', approved: 'Approved', cofa: 'Minor variance or consent',
+  under_construction: 'Under construction', recently_built: 'Recently built', appealed: 'Appealed', under_review: 'Under review', approved: 'Approved', cofa: 'Minor variance or consent',
 };
 
-/** Warm steps only for what is contested or still moving; approved stays cool, minor variances stay grey. */
+/** Warm steps only for what is contested or still moving; approved stays cool, minor variances stay grey. The two permit
+ *  stages sit outside the height ramp: near-white for what is going up, magenta for what is finished but not yet in a
+ *  release. The basemap is black in both themes, so both are fixed colours. */
 export const STATUS_TOKEN: Record<Status, string> = {
-  appealed: 'ramp-4', under_review: 'ramp-3', approved: 'ramp-1', cofa: 'on-night-3',
+  under_construction: 'on-night', recently_built: 'dev-built', appealed: 'ramp-4', under_review: 'ramp-3', approved: 'ramp-1', cofa: 'on-night-3',
 };
 
 /** Dots below this zoom, blocks from it (the tile file's dots and blocks layers). */
 export const DEV_BLOCK_MIN = 13;
 
 export const AIC_URL = 'https://www.toronto.ca/city-government/planning-development/application-information-centre/';
+/** The City's building permit status search. The permit tables carry no per-permit link. */
+export const PERMIT_SEARCH_URL = 'https://secure.toronto.ca/ApplicationStatus/setup.do?action=init';
 const SHORT_MAX = 140;
 const AFTER = 'A change here may be this project or something else on the lot.';
 
@@ -115,25 +126,51 @@ function appLine(a: Record<string, unknown>): AppLine {
     status: str(a.status),
     dates,
     address: str(a.address),
-    short: description.length > SHORT_MAX ? `${description.slice(0, SHORT_MAX).trimEnd()}…` : description,
+    short: cut(description),
     description,
     href: safe ? url : AIC_URL,
     linkText: safe ? "Open on the City's site" : `Search for ${number} on the City's site`,
   };
 }
 
+export type PermitLine = AppLine;
+
+const cut = (d: string) => (d.length > SHORT_MAX ? `${d.slice(0, SHORT_MAX).trimEnd()}…` : d);
+
+function permitLine(p: Record<string, unknown>): PermitLine {
+  const number = str(p.number);
+  const description = str(p.description);
+  return {
+    heading: [number, str(p.work)].filter(Boolean).join(' · '),
+    status: [str(p.status), str(p.structure)].filter(Boolean).join(' · '),
+    dates: [p.issued ? `Issued ${str(p.issued)}` : '', p.completed ? `Completed ${str(p.completed)}` : ''].filter(Boolean).join(' · '),
+    address: str(p.address),
+    short: cut(description),
+    description,
+    href: PERMIT_SEARCH_URL,
+    linkText: `Search for ${number} on the City's site`,
+  };
+}
+
+function records(v: unknown): Record<string, unknown>[] {
+  const raw = parse(v);
+  return Array.isArray(raw) ? raw.filter((a): a is Record<string, unknown> => !!a && typeof a === 'object') : [];
+}
+
 const metres = (h: number) => `${Number(h.toFixed(1))} m`;
 
-/** Popup content for a block or a dot. Everything is plain text; bad JSON in a feature gives empty lists. */
-export function siteLines(props: Record<string, unknown>): { heading: string; lines: string[]; apps: AppLine[]; crossref: string } {
+/** Popup content for a block or a dot: permits first, then applications. Everything is plain text; bad JSON in a feature
+ *  gives empty lists. */
+export function siteLines(props: Record<string, unknown>): {
+  heading: string; lines: string[]; permits: PermitLine[]; apps: AppLine[]; crossref: string;
+} {
   const heading = isStatus(props.status) ? STATUS_LABEL[props.status] : 'Development site';
   const h = num(props.height);
   const src = [str(props.height_src), props.height_from ? `in ${str(props.height_from)}` : ''].filter(Boolean).join(', ');
   const lines = h === null ? [] : [`Height ${metres(h)}${src ? ` (${src})` : ''}`];
-  const raw = parse(props.apps);
-  const apps = Array.isArray(raw) ? raw.filter((a): a is Record<string, unknown> => !!a && typeof a === 'object').map(appLine) : [];
   const c = asCrossref(parse(props.crossref));
-  return { heading, lines, apps, crossref: c ? crossrefLine(c) : '' };
+  return { heading, lines, permits: records(props.permits).map(permitLine), apps: records(props.apps).map(appLine),
+    crossref: c ? crossrefLine(c) : '' };
 }
 
 /** `?at=lon,lat,zoom` from a changelog link. Toronto-ish bounds only; the zoom is clamped to 10–18. */
@@ -148,16 +185,17 @@ export function atParam(search: string): { lon: number; lat: number; zoom: numbe
   return { lon, lat, zoom: Math.min(18, Math.max(10, zoom)) };
 }
 
-/** Tile badges ("changes coming") show from this zoom. */
+/** Tile badges ("changes coming", "built since release") show from this zoom. */
 export const BADGE_MIN = 11;
 
-/** One badge per tile with sites coming, at the centre of the tile's bounding box. */
+/** One badge per tile with a count under `key` (tiles.geojson's `coming` or `built`), at the centre of the tile's
+ *  bounding box. */
 interface BadgeSource { features: { geometry: unknown; properties?: Record<string, unknown> | null }[] }
 
-export function comingBadges(fc: BadgeSource): { name: string; count: number; lon: number; lat: number }[] {
+export function tileBadges(fc: BadgeSource, key: 'coming' | 'built'): { name: string; count: number; lon: number; lat: number }[] {
   const out: { name: string; count: number; lon: number; lat: number }[] = [];
   for (const f of fc.features) {
-    const count = Number(f.properties?.coming ?? 0);
+    const count = Number(f.properties?.[key] ?? 0);
     const coords = (f.geometry as { coordinates?: unknown } | null)?.coordinates;
     if (!(count > 0) || !Array.isArray(coords)) continue;
     const pts = coords.flat(3) as number[];

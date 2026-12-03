@@ -142,6 +142,61 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       release is newer than the application, there is nothing to check yet. When the newest release has been published but not
       compared yet, the popup says so instead of claiming there were no changes.
     </p>
+    <h2 id="permits">Building permits</h2>
+    <p>
+      The map also shows what is being built and what was finished recently, from the City's
+      <a href="https://open.toronto.ca/dataset/building-permits-active-permits/">active</a> and
+      <a href="https://open.toronto.ca/dataset/building-permits-cleared-permits/">cleared</a> building permits, read every
+      night. Only new buildings and additions count. Houses are left out: detached, semi-detached and row houses, duplexes
+      and triplexes, and small residential projects such as laneway suites. A permit with revisions is read from its first
+      permit, and a revision's description is used for the height when it gives one.
+    </p>
+    <h3>Stages</h3>
+    <ul>
+      <li><strong>Under construction:</strong> an active permit that has been issued (inspection, permit issued or
+        revision issued), issued within the last 6 years.</li>
+      <li><strong>Recently built:</strong> a cleared permit marked "Closed", completed on or after 1 January of the newest
+        massing release's year, and issued no more than 10 years before it was completed. A conditional permit never
+        counts as built: it closes when the full permit replaces it, not when the building is finished.</li>
+    </ul>
+    <p>
+      Every other permit is kept but not drawn. On a site with permits and applications, the permits set the status first:
+      under construction, then recently built, then the applications as above.
+    </p>
+    <h3>Placing a permit</h3>
+    <p>
+      Each permit is placed at the City's <a href="https://open.toronto.ca/dataset/address-points-municipal-toronto-one-address-repository/">address point</a>{' '}
+      with the permit's address point number, or else the address point with the same street number and street name,
+      ignoring case and spacing. The address points are checked once a month. From there a permit joins a lot and a site
+      the same way an application does.{dev?.permits_not_placed !== undefined && <> In the last build
+      {' '}{fmt(dev.permits_not_placed)} permits could not be placed.</>}
+    </p>
+    <h3>Height from a permit</h3>
+    <p>
+      A height stated in a permit's description comes first, then one from an application. For a new building when no
+      permit or application gives metres or storeys, the height is the permit's floor area divided by the block's area,
+      rounded up to whole storeys of 3.2 m, and the popup says "from N m² floor area over the block". The floor area is one
+      permit's, never added up across permits, since shoring and partial permits repeat the building's area. Additions
+      never use it: an addition's area over the whole lot would give a meaningless height.
+    </p>
+    <h3>Leaving the map once the massing has it</h3>
+    <p>
+      A recently built permit leaves the map when any massing release published after the permit was issued added or
+      reshaped a footprint on its lot. Counting from the issue date catches towers the massing picked up while they were
+      still going up. A removed footprint does not count. While a newer release has not been compared yet, the permit
+      stays. The rest of its site stays on the map: open applications and other permits keep it drawn. A permit completed
+      more than 5 years ago leaves anyway, as a safety net for a building whose footprint never shows up as a change.
+      {dev?.built_since_release !== undefined && <> Today {fmt(dev.built_since_release)} sites are built since the last
+      release, {fmt(dev.in_release ?? 0)} permits have moved into a release and {fmt(dev.aged_out ?? 0)} aged out.</>}
+    </p>
+    {dev?.unknown_permit_labels && (dev.unknown_permit_labels.work.length > 0 || dev.unknown_permit_labels.status.length > 0) && (
+      <p>
+        Permit labels the City uses that Tilewatch has not seen before:{' '}
+        {[...dev.unknown_permit_labels.work.map((w) => `work type "${w}"`),
+          ...dev.unknown_permit_labels.status.map((st) => `status "${st}"`)].join(', ')}.
+        A renamed work type could drop permits from the map until it is added.
+      </p>
+    )}
     <h2>When the City is down</h2>
     <p>
       A failed check is logged as an outage and nothing else. The site keeps showing the last good data, with a note

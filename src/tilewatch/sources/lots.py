@@ -43,42 +43,72 @@ class Lots:
     geoms: np.ndarray  # EPSG:3857
 
 
-def _latest(conn):
-    return conn.execute("SELECT * FROM lot_files ORDER BY ckan_last_modified DESC, id DESC LIMIT 1").fetchone()
+@dataclass(frozen=True)
+class GpkgSource:
+    """A City GeoPackage refreshed monthly: lots, and the address points that place permits."""
+    source: str
+    table: str  # lot_files | address_files
+    prefix: str
+    package_url: str
+    resource_name: str
+    max_bytes: int
+    min_features: int
+    refresh_days: int
+    keep: int
 
 
-def lots_due(conn, ckan_last_modified: datetime, now: datetime) -> bool:
-    row = _latest(conn)
+def _latest(conn, spec: "GpkgSource"):
+    return conn.execute(f"SELECT * FROM {spec.table} ORDER BY ckan_last_modified DESC, id DESC LIMIT 1").fetchone()
+
+
+def is_due(conn, spec: "GpkgSource", ckan_last_modified: datetime) -> bool:
+    row = _latest(conn, spec)
     if row is None:
         return True
     ours = datetime.fromisoformat(row["ckan_last_modified"])
-    return ckan_last_modified - ours > timedelta(days=config.LOTS_REFRESH_DAYS)
+    return ckan_last_modified - ours > timedelta(days=spec.refresh_days)
 
 
-def current_lots_path(conn) -> Path | None:
-    for row in conn.execute("SELECT path FROM lot_files ORDER BY ckan_last_modified DESC, id DESC"):
+def current_path(conn, spec: "GpkgSource") -> Path | None:
+    for row in conn.execute(f"SELECT path FROM {spec.table} ORDER BY ckan_last_modified DESC, id DESC"):
         if Path(row["path"]).exists():
             return Path(row["path"])
     return None
 
 
-def _resource(client: httpx.Client, sleep) -> tuple[str, datetime]:
-    r = _retry(lambda: client.get(PACKAGE_URL, follow_redirects=False, headers={"User-Agent": config.USER_AGENT},
+def _lots() -> GpkgSource:
+    return GpkgSource(SOURCE, "lot_files", "lots", PACKAGE_URL, config.LOTS_RESOURCE_NAME, MAX_BYTES, MIN_LOTS,
+                      config.LOTS_REFRESH_DAYS, config.LOTS_KEEP)
+
+
+def lots_due(conn, ckan_last_modified: datetime, now: datetime) -> bool:
+    return is_due(conn, _lots(), ckan_last_modified)
+
+
+def current_lots_path(conn) -> Path | None:
+    return current_path(conn, _lots())
+
+
+def resource(client: httpx.Client, sleep, package_url: str, name: str, label: str) -> tuple[str, datetime]:
+    """The download URL and last-modified time of one CKAN resource, served over https from the City's host."""
+    r = _retry(lambda: client.get(package_url, follow_redirects=False, headers={"User-Agent": config.USER_AGENT},
                                   timeout=config.TIMEOUT_S), sleep)
     try:
         data = r.json()
         for res in data["result"]["resources"]:
-            if res.get("name") == config.LOTS_RESOURCE_NAME:
+            if res.get("name") == name:
                 parts = urlsplit(res["url"])
                 if parts.scheme != "https" or parts.netloc != CKAN_HOST:
-                    raise SourceUnavailable(f"lots: not served over https from {CKAN_HOST}")
+                    raise SourceUnavailable(f"{label}: not served over https from {CKAN_HOST}")
                 return res["url"], _when(res["last_modified"])
     except (KeyError, TypeError, ValueError) as e:
-        raise SourceUnavailable(f"lots: unexpected answer ({type(e).__name__})") from e
-    raise SourceUnavailable(f"lots: {config.LOTS_RESOURCE_NAME} not listed")
+        raise SourceUnavailable(f"{label}: unexpected answer ({type(e).__name__})") from e
+    raise SourceUnavailable(f"{label}: {name} not listed")
 
 
-def _download(client: httpx.Client, url: str, tmp: Path, sleep) -> str:
+def download_gpkg(client: httpx.Client, url: str, tmp: Path, sleep, max_bytes: int, min_features: int,
+                  label: str) -> str:
+    """Stream a GeoPackage to tmp with retries; check it opens and has at least min_features. Returns its sha256."""
     error = "no answer"
     for attempt in range(config.HEAD_ATTEMPTS):
         if attempt:
@@ -95,8 +125,8 @@ def _download(client: httpx.Client, url: str, tmp: Path, sleep) -> str:
                 with open(tmp, "wb") as f:
                     for chunk in resp.iter_bytes():
                         size += len(chunk)
-                        if size > MAX_BYTES:
-                            raise SourceUnavailable(f"lots download: more than {MAX_BYTES} bytes")
+                        if size > max_bytes:
+                            raise SourceUnavailable(f"{label} download: more than {max_bytes} bytes")
                         f.write(chunk)
                         digest.update(chunk)
         except httpx.HTTPError as e:
@@ -105,43 +135,51 @@ def _download(client: httpx.Client, url: str, tmp: Path, sleep) -> str:
         try:
             n = int(pyogrio.read_info(str(tmp))["features"])
         except Exception as e:  # GDAL raises its own types for a damaged file
-            raise SourceUnavailable("lots download: not a readable GeoPackage") from e
-        if n < MIN_LOTS:
-            raise SourceUnavailable(f"lots download: only {n} lots")
+            raise SourceUnavailable(f"{label} download: not a readable GeoPackage") from e
+        if n < min_features:
+            raise SourceUnavailable(f"{label} download: only {n} features")
         return digest.hexdigest()
-    raise SourceUnavailable(f"lots download: {error}")
+    raise SourceUnavailable(f"{label} download: {error}")
+
+
+def refresh_gpkg(conn, client: httpx.Client, now: datetime, raw_dir: Path, spec: GpkgSource,
+                 sleep: Callable[[float], None] = time.sleep) -> LotsResult:
+    """Download the City's file when it is refresh_days newer than ours (or ours is missing); keep the newest few. A
+    failed download keeps the last file; it writes source_unavailable only when there is no file at all."""
+    fetch_id = _start(conn, spec.source, now)
+    try:
+        url, city = resource(client, sleep, spec.package_url, spec.resource_name, spec.source)
+        if current_path(conn, spec) is not None and not is_due(conn, spec, city):
+            _finish(conn, fetch_id, now, True)
+            return LotsResult("current")
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        dest = raw_dir / f"{spec.prefix}-{city:%Y%m%d%H%M%S}.gpkg"
+        tmp = dest.with_name(dest.stem + ".tmp.gpkg")
+        try:
+            sha = download_gpkg(client, url, tmp, sleep, spec.max_bytes, spec.min_features, spec.source)
+            os.replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+        conn.execute(f"INSERT INTO {spec.table} (ckan_last_modified, path, sha256, downloaded_at) VALUES (?,?,?,?)",
+                     (city.isoformat(), str(dest), sha, iso(now)))
+        keep = {r["path"] for r in conn.execute(
+            f"SELECT path FROM {spec.table} ORDER BY ckan_last_modified DESC, id DESC LIMIT ?", (spec.keep,))}
+        for f in raw_dir.glob(f"{spec.prefix}-*.gpkg"):
+            if str(f) not in keep:
+                f.unlink(missing_ok=True)
+                f.with_name(f.name + ".npz").unlink(missing_ok=True)
+        _finish(conn, fetch_id, now, True)
+        return LotsResult("downloaded")
+    except SourceUnavailable as e:
+        if current_path(conn, spec) is None:
+            write_event(conn, now, Event("source_unavailable", spec.source, note=str(e)))
+        _finish(conn, fetch_id, now, False, str(e))
+        return LotsResult("failed", str(e))
 
 
 def refresh_lots(conn, client: httpx.Client, now: datetime, raw_dir: Path,
                  sleep: Callable[[float], None] = time.sleep) -> LotsResult:
-    fetch_id = _start(conn, SOURCE, now)
-    try:
-        url, city = _resource(client, sleep)
-        if current_lots_path(conn) is not None and not lots_due(conn, city, now):
-            _finish(conn, fetch_id, now, True)
-            return LotsResult("current")
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        dest = raw_dir / f"lots-{city:%Y%m%d%H%M%S}.gpkg"
-        tmp = dest.with_name(dest.stem + ".tmp.gpkg")
-        try:
-            sha = _download(client, url, tmp, sleep)
-            os.replace(tmp, dest)
-        finally:
-            tmp.unlink(missing_ok=True)
-        conn.execute("INSERT INTO lot_files (ckan_last_modified, path, sha256, downloaded_at) VALUES (?,?,?,?)",
-                     (city.isoformat(), str(dest), sha, iso(now)))
-        keep = {r["path"] for r in conn.execute(
-            "SELECT path FROM lot_files ORDER BY ckan_last_modified DESC, id DESC LIMIT ?", (config.LOTS_KEEP,))}
-        for f in raw_dir.glob("lots-*.gpkg"):
-            if str(f) not in keep:
-                f.unlink(missing_ok=True)
-        _finish(conn, fetch_id, now, True)
-        return LotsResult("downloaded")
-    except SourceUnavailable as e:
-        if current_lots_path(conn) is None:
-            write_event(conn, now, Event("source_unavailable", SOURCE, note=str(e)))
-        _finish(conn, fetch_id, now, False, str(e))
-        return LotsResult("failed", str(e))
+    return refresh_gpkg(conn, client, now, raw_dir, _lots(), sleep)
 
 
 def read_lots(path: Path) -> Lots:

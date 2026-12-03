@@ -5,7 +5,7 @@ import Tag from '../../components/Tag.astro';
 import { loadJson } from '../../lib/data';
 import { eventTitle, type TwEvent } from '../../lib/events';
 import {
-  comingLine, day, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteRow, sortSites, verdictLine,
+  builtLine, comingLine, day, fileDateLabel, heightLine, historyLine, megabytes, panelRows, siteHref, siteNumbers, siteRow, sortSites, verdictLine,
   type TileDetail,
 } from '../../components/map/panel';
 
@@ -19,6 +19,7 @@ const { name } = Astro.params;
 const tile = loadJson<TileDetail & { events: TwEvent[]; pairs?: Pair[] }>(`tiles/${name}.json`);
 const sites = sortSites(tile.sites ?? []);
 const coming = comingLine(sites);
+const built = builtLine(sites);
 const cutFrom = (e: string | null) => (e ? (e === 'pre-2016' ? 'before 2016' : `${e} release`) : '—');
 ---
 <BaseLayout title={`Tile ${name}`} description={`What the City's ${name} massing tile files really are, and what changed since.`}>
@@ -49,17 +50,18 @@ const cutFrom = (e: string | null) => (e ? (e === 'pre-2016' ? 'before 2016' : `
     <ReleaseChart pairs={tile.pairs ?? []} caption={`Footprints added, reshaped and removed in ${name}, release by release`} />
   </section>
   <section class="tw-tile__section" id="sites">
-    <h2>Development applications</h2>
+    <h2>Developments</h2>
+    {built && <p class="tw-tile__verdict">{built}</p>}
     {coming && <p class="tw-tile__verdict">{coming}</p>}
     {sites.length ? (
       <ul class="tw-sites">
         {sites.map((x) => {
           const href = siteHref(x);
           return <li class="tw-sites__row"><span>{href ? <a href={href}>{siteRow(x)}</a> : siteRow(x)}</span>
-            <span class="tw-sites__numbers">{x.numbers.join(', ')}</span></li>;
+            <span class="tw-sites__numbers">{siteNumbers(x).join(', ')}</span></li>;
         })}
       </ul>
-    ) : <p>No open applications are placed in this tile.</p>}
+    ) : <p>No open applications or building permits are placed in this tile.</p>}
     <p class="tw-tile__note">Blocks are rough envelopes from the lot and the stated height, not the proposed design. <a href="/methods/#developments">How they are made</a>.</p>
   </section>
   <section class="tw-tile__section">
