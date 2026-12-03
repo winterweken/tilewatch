@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tilewatch import config
 from tilewatch.compare import COUNT_KEYS, METHOD_VERSION, OUTSIDE
+from tilewatch.developments.build import tile_sites
 from tilewatch.events import iso
 from tilewatch.observe import last_good_obs, latest_index, served_in
 from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
@@ -104,6 +105,8 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     dates = release_dates(conn)
     years = known_years(conn)
     by_tile = _pair_counts(conn)
+    sites_by_tile = tile_sites(conn, out_dir)
+    coming_tiles = coming_sites = 0
     features, skp_ed, dwg_ed, folders = [], Counter(), Counter(), Counter()
     skp_v, dwg_v = Counter(dict.fromkeys(VERDICTS, 0)), Counter(dict.fromkeys(VERDICTS, 0))
     for name in sorted(tiles):
@@ -120,14 +123,19 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         rows = conn.execute("SELECT * FROM events WHERE subject=? ORDER BY id DESC LIMIT ?",
                             (name, MAX_TILE_EVENTS)).fetchall()
         events = [_event(r) for r in rows]
+        sites = sites_by_tile.get(name, [])
+        coming = sum(1 for x in sites if not x.get("cofa"))  # the badge counts what the map shows by default
+        coming_tiles += coming > 0
+        coming_sites += coming
         features.append({"type": "Feature", "geometry": t.outline,
                          "properties": {"name": name, "folder": folder, "skp": skp, "dwg": dwg,
-                                        "event_count": len(events)}})
+                                        "event_count": len(events), "coming": coming}})
         _write(out_dir / "tiles" / f"{name}.json",
                {"name": name, "folder": folder,
                 "skp": {**skp, "history": skp_hist, "verdict": skp_verdict},
                 "dwg": {**dwg, "history": dwg_hist, "verdict": dwg_verdict}, "events": events,
-                "pairs": [{"old": a, "new": b, **c} for (a, b), c in sorted(tile_pairs.items())]})
+                "pairs": [{"old": a, "new": b, **c} for (a, b), c in sorted(tile_pairs.items())],
+                "sites": sites})
     _write(out_dir / "tiles.geojson", {"type": "FeatureCollection", "features": features})
     rows = conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (MAX_EVENTS,)).fetchall()
     _write(out_dir / "events.json", [_event(r) for r in rows])
@@ -142,5 +150,6 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         "skp_by_verdict": {k: skp_v[k] for k in VERDICTS},
         "dwg_by_verdict": {k: dwg_v[k] for k in VERDICTS},
         "pairs": _pair_totals(by_tile),
+        "developments": {"coming_tiles": coming_tiles, "coming_sites": coming_sites},
     })
     _write(out_dir / "status.json", _status(conn, now))

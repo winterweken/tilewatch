@@ -200,3 +200,26 @@ def test_a_pair_left_from_an_older_copy_of_a_release_reads_not_known(conn, tmp_p
     assert v["status"] == "unknown" and ["2021", "2022"] in v["missing"] and ["2022", "2023"] in v["missing"]
     assert {(p["old"], p["new"]) for p in read(tmp_path / "summary.json")["pairs"]}.isdisjoint(
         {("2021", "2022"), ("2022", "2023")})
+
+
+def _site(site_id, cofa):
+    return {"site_id": site_id, "status": "cofa" if cofa else "under_review", "cofa": cofa, "height": 3.2,
+            "height_src": "not stated", "numbers": [f"N{site_id}"], "address": "1 Front St W",
+            "at": "-79.383000,43.653000,17", "crossref": {"checked_against": None, "releases": []}}
+
+
+def test_tile_json_lists_sites_and_badge_skips_cofa(conn, tmp_path):
+    (tmp_path / "developments.sites.json").write_text(json.dumps(
+        {"52K": [_site(1, False), _site(2, True)], "_outside": [_site(3, False)]}))
+    export(conn, tmp_path, NOW)
+    assert [s["site_id"] for s in read(tmp_path / "tiles/52K.json")["sites"]] == [1, 2]
+    props = {f["properties"]["name"]: f["properties"] for f in read(tmp_path / "tiles.geojson")["features"]}
+    assert props["52K"]["coming"] == 1 and props["50G_NORTH3"]["coming"] == 0
+    assert read(tmp_path / "summary.json")["developments"] == {"coming_tiles": 1, "coming_sites": 1}
+
+
+def test_no_developments_yet(conn, tmp_path):
+    export(conn, tmp_path, NOW)
+    assert read(tmp_path / "tiles/52K.json")["sites"] == []
+    assert all(f["properties"]["coming"] == 0 for f in read(tmp_path / "tiles.geojson")["features"])
+    assert read(tmp_path / "summary.json")["developments"] == {"coming_tiles": 0, "coming_sites": 0}
