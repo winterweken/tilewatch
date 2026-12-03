@@ -48,6 +48,17 @@ minutes, and about 0.5 GB of scratch disk during the build. A failed build keeps
 It is rebuilt when the City replaces the release or when `TILE_VERSION` in `massing_tiles.py` changes (new tile
 options). After deploying a `TILE_VERSION` change, `sudo systemctl start tilewatch.service` rebuilds it straight away.
 
+## Development applications
+
+Each nightly run reads the City's development applications map, then checks the City's property boundaries once a
+month. The lot file is about 160 MB, kept under `/var/lib/tilewatch/raw/lots` (the newest two are kept), and the first
+run after this deploy downloads it. From the two it builds `developments.pmtiles` (blocks and dots), `developments.json`
+(the headline counts) and `developments.sites.json` (the sites listed on each tile page) in the site's data folder,
+next to the massing file. It is rebuilt only when a site changes or `TILE_VERSION` in `developments/build.py` changes,
+and a failed build keeps the last good files.
+
+After deploying this change, re-run `deploy.sh` so Caddy picks up the `/data/developments.pmtiles` handler.
+
 ## Updates
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.
@@ -57,6 +68,9 @@ Without it, every nightly run prints `massing failed` and the layer never appear
 
 The first nightly run after this deploy recomputes every release pair (METHOD_VERSION 2), which corrects the
 published height-change counts.
+
+The first run after the development applications deploy recomputes every pair again (METHOD_VERSION 3) to keep each
+pair's changed footprints, which the applications cross-reference against.
 
 ## Later: close SSH to the public
 

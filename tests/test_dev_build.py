@@ -1,6 +1,8 @@
 import json
 import math
-from datetime import date
+import subprocess
+from datetime import UTC, date, datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,6 +11,7 @@ from shapely.geometry import box
 
 from tilewatch import db
 from tilewatch.compare import OUTSIDE, to_lonlat
+from tilewatch.developments import build
 from tilewatch.developments.build import sites_from
 from tilewatch.sources.applications import Application
 from tilewatch.sources.lots import Lots
@@ -143,3 +146,137 @@ def test_minor_variance_never_sets_a_mixed_sites_height(conn):
           app(2, ftype="MV", status="Under Review", text="a 3-storey rear addition", submitted=date(2026, 1, 1)))
     s = sites_from(conn, LOTS, TODAY).sites[0]
     assert not s.cofa and (s.height, s.height_from) == (128.0, "N1")
+
+
+# --- the developments tile file ---
+
+NOW = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+
+
+class Fake:
+    def __init__(self, fail=None, content=None):
+        self.calls, self.argv, self.fail, self.content = 0, None, fail, content
+
+    def __call__(self, cmd, **kw):
+        self.calls += 1
+        self.argv = cmd
+        if self.fail:
+            raise self.fail
+        out = cmd[cmd.index("-o") + 1]
+        work = Path(cmd[cmd.index("-t") + 1])
+        assert work.parent != Path(out).parent  # the work folder is not in the public data dir
+        with open(out, "wb") as fh:
+            fh.write(self.content or f"pmtiles{self.calls}".encode())
+
+
+def _build(conn, tmp_path, fake, lots=LOTS):
+    return build.build_developments(conn, tmp_path / "lots.gpkg", tmp_path / "home", tmp_path / "out", NOW,
+                                    run_fn=fake, read_fn=lambda p: lots)
+
+
+def test_builds_then_skips_unchanged(conn, tmp_path):
+    store(conn, app(1, status="TLAB Appeal"), app(2, status="Approved", ftype="MV", at=(220, 20)),
+          app(3, status="Council Approved", submitted=date(2015, 1, 1), at=(500, 500)))
+    fake = Fake()
+    r = _build(conn, tmp_path, fake)
+    assert (r.status, r.sites, r.error) == ("built", 2, None)
+    out = tmp_path / "out"
+    assert (out / "developments.pmtiles").exists()
+    side = json.loads((out / "developments.json").read_text())
+    assert side["version"] == build.TILE_VERSION == 1 and len(side["content_sha256"]) == 64
+    assert side["built_at"] == "2026-12-03T09:00:00Z" and side["sites"] == 2
+    assert side["by_status"] == {"under_review": 0, "approved": 0, "appealed": 1, "cofa": 1}
+    assert (side["with_massing_changes"], side["not_placed"], side["outside_grid"], side["hidden_expired"],
+            side["unknown_labels"]) == (0, 0, 2, 1, [])
+    argv = fake.argv
+    assert "-Z10" in argv and "-z16" in argv and "--maximum-tile-bytes=100000" in argv
+    layers = [argv[i + 1].split(":", 1)[0] for i, a in enumerate(argv) if a == "-L"]
+    assert layers == ["blocks", "dots"]
+    assert argv[argv.index("-o") + 1].endswith("developments.tmp.pmtiles")
+    assert not list((tmp_path / "home").glob("developments-*"))  # the work folder is cleaned up
+    assert _build(conn, tmp_path, fake).status == "unchanged" and fake.calls == 1
+
+
+def test_block_features_carry_the_panel_fields(conn, tmp_path):
+    store(conn, app(1, text="a height of 50 metres"))
+    seen = {}
+
+    def capture(cmd, **kw):
+        for i, a in enumerate(cmd):
+            if a == "-L":
+                name, path = cmd[i + 1].split(":", 1)
+                seen[name] = [json.loads(line) for line in Path(path).read_text().splitlines()]
+        Fake()(cmd)
+
+    _build(conn, tmp_path, capture)
+    (b,), (d,) = seen["blocks"], seen["dots"]
+    assert b["geometry"]["type"] == "Polygon" and d["geometry"]["type"] == "Point"
+    p = b["properties"]
+    assert (p["site_id"], p["status"], p["cofa"], p["height"], p["height_src"], p["height_from"]) == (
+        1, "under_review", False, 50.0, "stated: 50 m", "N1")
+    assert json.loads(p["apps"])[0]["number"] == "N1" and json.loads(p["crossref"])["releases"] == []
+    assert d["properties"] == {"site_id": 1, "status": "under_review", "cofa": False}
+
+
+def test_rebuilds_on_tile_version(conn, tmp_path):
+    store(conn, app(1))
+    fake = Fake()
+    _build(conn, tmp_path, fake)
+    sidecar = tmp_path / "out" / "developments.json"
+    side = json.loads(sidecar.read_text())
+    del side["version"]
+    sidecar.write_text(json.dumps(side))
+    assert _build(conn, tmp_path, fake).status == "built" and fake.calls == 2
+
+
+def test_rebuilds_when_a_site_changes(conn, tmp_path):
+    store(conn, app(1))
+    fake = Fake()
+    _build(conn, tmp_path, fake)
+    store(conn, app(2, at=(220, 20)))
+    assert _build(conn, tmp_path, fake).status == "built" and fake.calls == 2
+
+
+def test_failure_keeps_last_pair(conn, tmp_path):
+    store(conn, app(1))
+    _build(conn, tmp_path, Fake())
+    out = tmp_path / "out"
+    first = (out / "developments.pmtiles").read_bytes()
+    side = (out / "developments.json").read_text()
+    sites_file = (out / "developments.sites.json").read_text()
+    store(conn, app(2, at=(220, 20)))
+    boom = subprocess.CalledProcessError(1, "tippecanoe", stderr=b"x" * 900)
+    r = _build(conn, tmp_path, Fake(fail=boom))
+    assert r.status == "failed" and r.error and len(r.error) < 700
+    assert (out / "developments.pmtiles").read_bytes() == first
+    assert (out / "developments.json").read_text() == side
+    assert (out / "developments.sites.json").read_text() == sites_file
+    assert not list(out.glob("*.tmp*")) and not list(out.glob("*.prev.*"))
+
+
+def test_no_lots_is_no_lots(conn, tmp_path):
+    store(conn, app(1))
+    fake = Fake()
+    r = build.build_developments(conn, None, tmp_path / "home", tmp_path / "out", NOW, run_fn=fake)
+    assert (r.status, r.sites) == ("no_lots", 0) and fake.calls == 0
+    assert not (tmp_path / "out" / "developments.json").exists()
+
+
+def test_tile_sites_grouped_by_tile(conn, tmp_path, monkeypatch):
+    store(conn, app(1, text="a 55-storey tower"), app(2, at=(220, 20)))
+    monkeypatch.setattr(build, "latest_index", lambda c: {"48N": type("T", (), {"outline": {
+        "type": "Polygon", "coordinates": [[list(lonlat(-10, -10)), list(lonlat(100, -10)), list(lonlat(100, 60)),
+                                            list(lonlat(-10, 60)), list(lonlat(-10, -10))]]}})()})
+    _build(conn, tmp_path, Fake())
+    by_tile = build.tile_sites(conn, tmp_path / "out")
+    assert sorted(by_tile) == ["48N", OUTSIDE]
+    (s,) = by_tile["48N"]
+    assert set(s) == {"site_id", "status", "cofa", "height", "height_src", "numbers", "address", "at", "crossref"}
+    assert s["numbers"] == ["N1"] and s["address"] == "1 Front St W" and s["height"] == 176.0
+    lon, lat, z = s["at"].split(",")
+    assert z == "17" and len(lon.split(".")[1]) == 6 and len(lat.split(".")[1]) == 6
+    assert "geometry" not in json.dumps(by_tile)
+
+
+def test_tile_sites_without_a_build_is_empty(conn, tmp_path):
+    assert build.tile_sites(conn, tmp_path / "out") == {}

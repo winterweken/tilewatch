@@ -7,10 +7,13 @@ from pathlib import Path
 
 from tilewatch import db
 from tilewatch.config import Paths
+from tilewatch.developments.build import build_developments
+from tilewatch.developments.store import run_applications
 from tilewatch.export import export
 from tilewatch.massing_tiles import build_massing
 from tilewatch.observe import backfill, run_observe
 from tilewatch.release_watch import run_releases
+from tilewatch.sources.lots import current_lots_path, refresh_lots
 from tilewatch.sources.massing import fetch_releases
 from tilewatch.sources.tile_files import head_many, make_client
 from tilewatch.sources.tile_index import fetch_index
@@ -27,6 +30,19 @@ def _parser() -> argparse.ArgumentParser:
         if needs_out:
             s.add_argument("--out", required=True, type=Path, help="folder the site's data files go to")
     return p
+
+
+def _step(name: str, run, line) -> None:
+    """One nightly step in its own try: a crash prints one line and the run goes on to the export."""
+    try:
+        r = run()
+    except Exception as e:  # noqa: BLE001 — the export and the site build must still run tonight
+        print(f"{name} FAILED: crashed")
+        print(f"tilewatch: {name}: {type(e).__name__}: {e}", file=sys.stderr)
+        return
+    print(line(r))
+    if getattr(r, "error", None):
+        print(f"tilewatch: {name}: {r.error}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,15 +72,14 @@ def main(argv: list[str] | None = None) -> int:
                           f"{rr.downloaded} downloaded, {rr.pairs_computed} pairs")
                     if rr.error:
                         print(f"tilewatch: releases: {rr.error}", file=sys.stderr)
-                try:
-                    mr = build_massing(conn, paths.raw / "massing", args.out, now)
-                except Exception as e:  # noqa: BLE001 — the export and the site build must still run tonight
-                    print("massing FAILED: crashed")
-                    print(f"tilewatch: massing: {type(e).__name__}: {e}", file=sys.stderr)
-                else:
-                    print(f"massing {mr.status}: {mr.year or '-'}")
-                    if mr.error:
-                        print(f"tilewatch: massing: {mr.error}", file=sys.stderr)
+                _step("massing", lambda: build_massing(conn, paths.raw / "massing", args.out, now),
+                      lambda r: f"massing {r.status}: {r.year or '-'}")
+                _step("applications", lambda: run_applications(conn, client, now),
+                      lambda r: f"applications {'ok' if r.ok else 'FAILED'}: {r.applications} rows, {r.events} events")
+                _step("lots", lambda: refresh_lots(conn, client, now, paths.raw / "lots"), lambda r: f"lots {r.status}")
+                _step("developments",
+                      lambda: build_developments(conn, current_lots_path(conn), paths.home, args.out, now),
+                      lambda r: f"developments {r.status}: {r.sites} sites")
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)
                 print(f"backfill: {n} files checked")

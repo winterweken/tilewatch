@@ -1,6 +1,13 @@
 """Sites → blocks: status, height and its source, the massing cross-reference, and the developments tile file."""
+import hashlib
+import json
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import shapely
@@ -8,13 +15,20 @@ import shapely
 from tilewatch.compare import OUTSIDE, mercator, tile_of, to_lonlat
 from tilewatch.developments import height, sites, status
 from tilewatch.developments.store import current_applications
+from tilewatch.events import iso
 from tilewatch.observe import latest_index
+from tilewatch.publish import clear_leftovers, commit_pair, stage_json, stderr_tail
 from tilewatch.release_watch import pair_changes
 from tilewatch.releases import latest_release, release_dates
 from tilewatch.sources.applications import Application
-from tilewatch.sources.lots import Lots
+from tilewatch.sources.lots import Lots, read_lots
 
 DESCRIPTION_MAX = 300
+STEM = "developments"
+# Bump when the tippecanoe options or the feature properties change, so the next run rebuilds unchanged sites.
+TILE_VERSION = 1
+MIN_ZOOM, MAX_ZOOM, MAX_TILE_BYTES = 10, 16, 100_000
+TORONTO = ZoneInfo("America/Toronto")
 CLASSES = ("added", "reshaped", "removed")
 
 
@@ -137,3 +151,110 @@ def sites_from(conn, lots: Lots, today: date) -> SitesResult:
             apps=[_summary(a) for a in newest], crossref=changes.crossref(shape, newest[0].submit_date)))
     return result
 
+
+
+@dataclass
+class DevResult:
+    status: str  # "built" | "unchanged" | "no_lots" | "failed"
+    sites: int = 0
+    error: str | None = None
+
+
+def _line(geometry, properties: dict) -> str:
+    return json.dumps({"type": "Feature", "geometry": geometry, "properties": properties},
+                      separators=(",", ":"), sort_keys=True)
+
+
+def _features(s: Site) -> tuple[str, str]:
+    """One block (polygon, everything the popup needs) and one dot (point, for the city view) per site."""
+    block = json.loads(shapely.to_geojson(shapely.transform(s.block, to_lonlat)))
+    b = _line(block, {"site_id": s.site_id, "status": s.status, "cofa": s.cofa, "height": s.height,
+                      "height_src": s.height_src, "height_from": s.height_from,
+                      "apps": json.dumps(s.apps, separators=(",", ":")),
+                      "crossref": json.dumps(s.crossref, separators=(",", ":"))})
+    d = _line({"type": "Point", "coordinates": list(s.point_lonlat)},
+              {"site_id": s.site_id, "status": s.status, "cofa": s.cofa})
+    return b, d
+
+
+def _entry(s: Site) -> dict:
+    lon, lat = s.point_lonlat
+    return {"site_id": s.site_id, "status": s.status, "cofa": s.cofa, "height": s.height,
+            "height_src": s.height_src, "numbers": [a["number"] for a in s.apps],
+            "address": s.apps[0]["address"] if s.apps else "", "at": f"{lon:.6f},{lat:.6f},17",
+            "crossref": s.crossref}
+
+
+def _sidecar(r: SitesResult, sha: str, built_at: str) -> dict:
+    by_status = dict.fromkeys((status.UNDER_REVIEW, status.APPROVED, status.APPEALED, status.COFA), 0)
+    for s in r.sites:
+        by_status[s.status] += 1
+    return {"version": TILE_VERSION, "content_sha256": sha, "built_at": built_at, "sites": len(r.sites),
+            "by_status": by_status, "with_massing_changes": sum(1 for s in r.sites if s.crossref["releases"]),
+            "not_placed": r.not_placed, "outside_grid": r.outside_grid, "hidden_expired": r.hidden_expired,
+            "unknown_labels": r.unknown_labels}
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def build_developments(conn, lots_path: Path | None, work_parent: Path, out_dir: Path, now: datetime,
+                       run_fn=subprocess.run, read_fn=read_lots) -> DevResult:
+    """developments.pmtiles (layers `blocks` and `dots`), developments.json and developments.sites.json, committed
+    together. Rebuilt only when the features' hash or TILE_VERSION differ from the sidecar, or a file is missing."""
+    if lots_path is None:
+        return DevResult("no_lots")
+    pmtiles, sidecar, sites_json = out_dir / f"{STEM}.pmtiles", out_dir / f"{STEM}.json", out_dir / f"{STEM}.sites.json"
+    clear_leftovers(out_dir, STEM)
+    try:
+        r = sites_from(conn, read_fn(lots_path), now.astimezone(TORONTO).date())
+        blocks, dots = zip(*(_features(s) for s in r.sites), strict=True) if r.sites else ((), ())
+        blocks, dots = sorted(blocks), sorted(dots)
+        sha = hashlib.sha256("\n".join([*blocks, "--", *dots]).encode()).hexdigest()
+        old = _read_json(sidecar)
+        if (isinstance(old, dict) and old.get("version") == TILE_VERSION and old.get("content_sha256") == sha
+                and pmtiles.exists() and sites_json.exists()):
+            side = _sidecar(r, sha, old.get("built_at", iso(now)))
+            if side != old:  # same blocks, new counts (say an application that was not placed)
+                commit_side = stage_json(sidecar, side)
+                commit_side.replace(sidecar)
+            return DevResult("unchanged", len(r.sites))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        work_parent.mkdir(parents=True, exist_ok=True)
+        # The work folder lives in the state dir, never in the published data dir.
+        work = Path(tempfile.mkdtemp(prefix=f"{STEM}-", dir=work_parent))
+        tmp_pmtiles = out_dir / f"{STEM}.tmp.pmtiles"
+        try:
+            files = {"blocks": work / "blocks.geojsonl", "dots": work / "dots.geojsonl"}
+            files["blocks"].write_text("".join(b + "\n" for b in blocks))
+            files["dots"].write_text("".join(d + "\n" for d in dots))
+            cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), f"-Z{MIN_ZOOM}", f"-z{MAX_ZOOM}",
+                   f"--maximum-tile-bytes={MAX_TILE_BYTES}", "--drop-densest-as-needed", "-P", "--force", "-q"]
+            for name, f in files.items():
+                cmd += ["-L", f"{name}:{f}"]
+            run_fn(cmd, check=True, capture_output=True)
+            by_tile: dict[str, list[dict]] = {}
+            for s in r.sites:
+                by_tile.setdefault(s.tile, []).append(_entry(s))
+            tmp_sites = stage_json(sites_json, by_tile)
+            tmp_side = stage_json(sidecar, _sidecar(r, sha, iso(now)))
+            commit_pair(tmp_pmtiles, pmtiles, tmp_side, sidecar, extra=((tmp_sites, sites_json),))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            for p in (tmp_pmtiles, sidecar.with_name(sidecar.name + ".tmp"),
+                      sites_json.with_name(sites_json.name + ".tmp")):
+                p.unlink(missing_ok=True)
+        return DevResult("built", len(r.sites))
+    except Exception as e:  # noqa: BLE001 - a failed layer must not stop the nightly run
+        return DevResult("failed", 0, f"{type(e).__name__}: {e}{stderr_tail(e)}")
+
+
+def tile_sites(conn, out_dir: Path) -> dict[str, list[dict]]:
+    """The last build's sites grouped by tile (no geometry), or {} before the first build. `conn` is unused today;
+    it keeps the export's call shape the same as the other readers."""
+    data = _read_json(out_dir / f"{STEM}.sites.json")
+    return data if isinstance(data, dict) else {}

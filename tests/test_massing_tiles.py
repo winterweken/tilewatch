@@ -10,7 +10,7 @@ import pyogrio.raw
 import shapely
 from shapely.geometry import box
 
-from tilewatch import db, massing_tiles
+from tilewatch import db, massing_tiles, publish
 from tilewatch.compare import load_release
 from tilewatch.massing_tiles import build_massing, features
 
@@ -160,7 +160,7 @@ def test_sidecar_rename_failure_restores_the_previous_tiles(tmp_path, monkeypatc
             raise OSError("rename failed")
         real(src, dst)
 
-    monkeypatch.setattr(massing_tiles.os, "replace", replace)
+    monkeypatch.setattr(publish.os, "replace", replace)
     r = build_massing(conn, raw, out, NOW, run_fn=Fake(content=b"new"))
     assert r.status == "failed"
     assert (out / "massing.pmtiles").read_bytes() == first
@@ -177,7 +177,7 @@ def test_first_build_sidecar_failure_leaves_no_tiles(tmp_path, monkeypatch):
             raise OSError("rename failed")
         real(src, dst)
 
-    monkeypatch.setattr(massing_tiles.os, "replace", replace)
+    monkeypatch.setattr(publish.os, "replace", replace)
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "failed"
     assert not (out / "massing.pmtiles").exists() and not (out / "massing.json").exists()
 
