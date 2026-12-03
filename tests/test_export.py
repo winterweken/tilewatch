@@ -6,6 +6,7 @@ import pytest
 
 from conftest import obs, tile
 from tilewatch import db
+from tilewatch.compare import METHOD_VERSION
 from tilewatch.export import export
 from tilewatch.observe import backfill, run_observe
 from tilewatch.sources import SourceUnavailable
@@ -145,7 +146,8 @@ def _with_pairs(c, changes):
                   "first_seen, file_sha256) VALUES (?,?,?,?,?,1,1,'2026-12-03T09:00:00Z',?)",
                   (y, RELEASES[y].isoformat(), "r", "u", RELEASES[y].isoformat() + "T00:00:00Z", "sha" + y))
     for a, b in itertools.pairwise(SEED_YEARS):
-        c.execute("INSERT INTO pairs VALUES (?,?,1,?,?,'h','2026-12-03T09:00:00Z')", (a, b, "sha" + a, "sha" + b))
+        c.execute("INSERT INTO pairs VALUES (?,?,?,?,?,'h','2026-12-03T09:00:00Z')",
+                  (a, b, METHOD_VERSION, "sha" + a, "sha" + b))
         for t in ("50G_NORTH3", "52K", "_outside"):
             row = dict.fromkeys(COUNTS, 0)
             row.update(changes.get((a, b, t), {}))

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LngLatBounds, Map as MlMap, NavigationControl, addProtocol, setWorkerUrl,
+  LngLatBounds, Map as MlMap, NavigationControl, Popup, addProtocol, setWorkerUrl,
   type ExpressionSpecification, type LngLatBoundsLike,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -9,6 +9,7 @@ import { Protocol } from 'pmtiles';
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
+import { buildingLines, heightColourExpr, heightKey, massingAvailable, tileFillOpacity, type MassingInfo } from './massing';
 import TilePanel from './TilePanel';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
@@ -81,6 +82,46 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const [query, setQuery] = useState('');
   const [searchError, setSearchError] = useState<string | null>(null);
   const [liveNotice, setLiveNotice] = useState<string | null>(notice);
+  const [massing, setMassing] = useState<MassingInfo | null>(null);
+  const massingRef = useRef<MassingInfo | null>(null);
+  const [massingOn, setMassingOn] = useState(true);
+  const massingOnRef = useRef(true);
+  massingOnRef.current = massingOn;
+  const [tilted, setTilted] = useState(false);
+  const popupRef = useRef<Popup | null>(null);
+
+  // The sidecar fetch and style.load race; whichever finishes last adds the layer, and this applies the current toggles.
+  const syncMassing = useCallback((map: MlMap) => {
+    const info = massingRef.current;
+    if (!info || !map.getLayer('tile-line')) return;
+    if (!map.getSource('massing')) {
+      const tokens = readTokens();
+      map.addSource('massing', { type: 'vector', url: `pmtiles://${new URL('/data/massing.pmtiles', window.location.href).href}`,
+        attribution: `City of Toronto 3D Massing ${info.year}, OGL – Toronto` });
+      map.addLayer({ id: 'massing', type: 'fill-extrusion', source: 'massing', 'source-layer': 'massing', minzoom: 13,
+        paint: {
+          'fill-extrusion-height': ['coalesce', ['get', 'avg_height'], 0],
+          'fill-extrusion-color': heightColourExpr(tokens),
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.9],
+        } }, 'tile-line');
+    }
+    const on = massingOnRef.current;
+    map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
+    // Tile colours sit under the buildings: halve them from z13 up while the buildings are shown.
+    map.setPaintProperty('tile-fill', 'fill-opacity', tileFillOpacity(on));
+  }, []);
+
+  useEffect(() => {
+    fetch('/data/massing.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m: unknown) => {
+        if (!massingAvailable(m)) return;
+        massingRef.current = m;
+        setMassing(m);
+        if (mapRef.current) syncMassing(mapRef.current);
+      })
+      .catch(() => {});
+  }, [syncMassing]);
 
   // Re-check freshness in the browser: if the nightly build stops, the build-time notice would never appear.
   useEffect(() => {
@@ -140,6 +181,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     const map = new MlMap({
       container: box.current,
       bounds: TORONTO,
+      maxPitch: 70,
       attributionControl: { compact: true },
       style: {
         version: 8,
@@ -169,16 +211,52 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
         paint: { 'line-color': tokens.lime, 'line-width': 2.5 } });
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
+      syncMassing(map);
       if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, true);
     });
-    map.on('click', 'tile-fill', (e) => {
-      const name = e.features?.[0]?.properties?.name;
+    map.on('click', (e) => {
+      popupRef.current?.remove();
+      popupRef.current = null;
+      const info = massingRef.current;
+      if (info && massingOnRef.current && map.getZoom() >= 13.5 && map.getLayer('massing')) {
+        const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
+        if (b) {
+          const content = document.createElement('div');
+          for (const line of buildingLines(b.properties ?? {}, info.year)) {
+            const p = document.createElement('p');
+            p.textContent = line;
+            p.style.margin = '0';
+            content.appendChild(p);
+          }
+          const popup = new Popup({ closeButton: true, maxWidth: '260px', className: 'tw-building-popup' }).setLngLat(e.lngLat).setDOMContent(content).addTo(map);
+          popup.on('close', () => { if (popupRef.current === popup) popupRef.current = null; });
+          popupRef.current = popup;
+          return;
+        }
+      }
+      if (!map.getLayer('tile-fill')) return;
+      const name = map.queryRenderedFeatures(e.point, { layers: ['tile-fill'] })[0]?.properties?.name;
       if (name) select(String(name));
     });
-    map.on('mouseenter', 'tile-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'tile-fill', () => { map.getCanvas().style.cursor = ''; });
-    return () => { resize.disconnect(); map.remove(); mapRef.current = null; };
-  }, [basemapUrl, editions, latest, select]);
+    // Button state only; the easeTo effect skips when the pitch already matches, so a manual tilt stays put.
+    map.on('pitchend', () => setTilted(map.getPitch() > 0));
+    for (const id of ['tile-fill', 'massing']) {
+      map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+    }
+    return () => { popupRef.current?.remove(); popupRef.current = null; resize.disconnect(); map.remove(); mapRef.current = null; };
+  }, [basemapUrl, editions, latest, select, syncMassing]);
+
+  useEffect(() => {
+    if (mapRef.current) syncMassing(mapRef.current);
+    if (!massingOn) { popupRef.current?.remove(); popupRef.current = null; }
+  }, [massingOn, syncMassing]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || (map.getPitch() > 0) === tilted) return;
+    map.easeTo({ pitch: tilted ? 60 : 0, duration: 600 });
+  }, [tilted]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -187,7 +265,11 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, [mode, format, editions, latest]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') select(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
+      // With a building popup open, Escape closes only that; a second Escape clears the tile.
+      if (popupRef.current) { popupRef.current.remove(); popupRef.current = null; return; }
+      select(null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [select]);
@@ -223,6 +305,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           <button type="submit" className="ndy-btn ndy-btn--primary">Go</button>
         </form>
         {searchError && <p className="tw-pane__error" role="alert">{searchError}</p>}
+        {massing && (
+          <div className="tw-seg tw-seg--view" role="group" aria-label="Buildings">
+            <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={massingOn}
+              onClick={() => setMassingOn((v) => !v)}>Massing</button>
+            <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={tilted}
+              onClick={() => setTilted((v) => !v)}>3D</button>
+          </div>
+        )}
       </section>
       <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend">
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
@@ -246,6 +336,18 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
           ))}
         </ul>
+        {massing && massingOn && (
+          <>
+            <p className="tw-pane__kicker tw-legend__heading">Building height</p>
+            <ul className="tw-legend tw-legend--heights">
+              {heightKey().map((i) => (
+                <li key={i.key}><span className="tw-swatch" style={{ background: `var(--${i.token})` }} aria-hidden="true" />
+                  <span className="tw-legend__h">{i.label.replace(' m', '')}</span></li>
+              ))}
+            </ul>
+            <p className="tw-legend__unit">metres</p>
+          </>
+        )}
       </section>
       {selected && <TilePanel name={selected} detail={detail} onClose={() => select(null)} />}
     </div>
