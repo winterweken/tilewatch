@@ -199,3 +199,27 @@ def test_download_accepts_the_older_file_name(tmp_path):
     _sha, n = download_release(client_for(lambda q: httpx.Response(200, content=body)), r,
                               tmp_path / "massing" / "2016.zip", sleep=no_sleep)
     assert n == 2
+
+
+def test_a_download_past_its_deadline_is_abandoned(tmp_path):
+    body = _zip(tmp_path, "2023")
+    ticks = iter([0.0] + [99.0] * 10)  # in time when the request starts, past the deadline once bytes arrive
+    dest = tmp_path / "massing" / "2023.zip"
+    with pytest.raises(SourceUnavailable, match="took too long"):
+        download_release(client_for(lambda q: httpx.Response(200, content=body)), _resource(len(body)), dest,
+                         sleep=no_sleep, deadline=10.0, clock=lambda: next(ticks))
+    assert not dest.exists() and not list(dest.parent.glob("*.tmp.zip"))
+
+
+def test_an_unreadable_shapefile_error_names_no_local_path(tmp_path):
+    src = tmp_path / "bad.zip"
+    with zipfile.ZipFile(src, "w") as z:
+        for ext in ("shp", "shx", "dbf"):
+            z.writestr(f"3DMassingShapefile_2025_WGS84.{ext}", b"not a shapefile")
+    body = src.read_bytes()
+    r = ReleaseResource("2025", "x", URL, datetime(2025, 12, 2, 17, 7, 4, tzinfo=UTC), len(body))
+    with pytest.raises(SourceUnavailable) as e:
+        download_release(client_for(lambda q: httpx.Response(200, content=body)), r, tmp_path / "m" / "2025.zip",
+                         sleep=no_sleep)
+    assert str(e.value) == "2025 release download: unreadable shapefile"
+    assert e.value.__cause__ is not None

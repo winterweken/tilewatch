@@ -53,3 +53,17 @@ def test_export_creates_home(tmp_path):
     home = tmp_path / "state"
     assert cli.main(["export", "--home", str(home), "--out", str(tmp_path / "out")]) == 0
     assert (home / "tilewatch.db").exists()
+
+
+def test_cli_run_exports_even_when_the_release_step_crashes(tmp_path, monkeypatch, capsys):
+    def index_down(client):
+        raise SourceUnavailable("tile index: HTTP 503")
+
+    def crash(*a, **kw):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(cli, "fetch_index", index_down)
+    monkeypatch.setattr(cli, "run_releases", crash)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "summary.json").exists()
+    assert "releases FAILED" in capsys.readouterr().out

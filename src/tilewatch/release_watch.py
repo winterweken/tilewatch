@@ -8,11 +8,13 @@ import hashlib
 import itertools
 import json
 import sqlite3
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from tilewatch import config
 from tilewatch.compare import METHOD_VERSION, Release, compare, load_release, tile_counts
 from tilewatch.events import Event, diff_releases, iso
 from tilewatch.observe import _finish, _start, latest_index, write_event
@@ -90,73 +92,104 @@ def _store_catalogue(conn, now: datetime, cur: list[ReleaseResource]) -> list[Ev
     return events
 
 
+def _detail(e: BaseException) -> str:
+    """The private error text for the fetch row: the public message plus its cause, which may name local paths."""
+    return f"{e} ({e.__cause__})" if e.__cause__ else str(e) or type(e).__name__
+
+
 def run_releases(conn: sqlite3.Connection, client, now: datetime, raw_dir: Path,
                  fetch_fn: Callable = fetch_releases, download_fn: Callable = download_release,
-                 compare_pair_fn: Callable | None = None) -> ReleaseRunResult:
+                 compare_pair_fn: Callable | None = None, clock: Callable[[], float] = time.monotonic,
+                 download_budget_s: float = config.DOWNLOAD_BUDGET_S) -> ReleaseRunResult:
     raw_dir = Path(raw_dir)
     compare_pair_fn = compare_pair_fn or _Comparer()
     fetch = _start(conn, SOURCE, now)
-    try:
-        cur = fetch_fn(client)
-    except SourceUnavailable as e:
-        msg = str(e)
-
-        def outage():
-            _finish(conn, fetch, now, False, msg)
-            write_event(conn, now, Event("source_unavailable", SOURCE, note=msg))
-
-        _tx(conn, outage)
-        return ReleaseRunResult(False, 0, 0, 0, 0, msg)
-
-    events = _store_catalogue(conn, now, cur)
-    published = sum(e.kind == "release_published" for e in events)
-    replaced = sum(e.kind == "release_replaced" for e in events)
     errors: list[str] = []
+    published = replaced = downloaded = computed = 0
+    try:
+        try:
+            cur = fetch_fn(client)
+        except SourceUnavailable as e:
+            msg = str(e)
 
+            def outage():
+                _finish(conn, fetch, now, False, msg)
+                write_event(conn, now, Event("source_unavailable", SOURCE, note=msg))
+
+            _tx(conn, outage)
+            return ReleaseRunResult(False, 0, 0, 0, 0, msg)
+
+        events = _store_catalogue(conn, now, cur)
+        published = sum(e.kind == "release_published" for e in events)
+        replaced = sum(e.kind == "release_replaced" for e in events)
+        downloaded = _download_changed(conn, client, now, raw_dir, cur, download_fn, clock, download_budget_s, errors)
+        computed = _compute_pairs(conn, now, raw_dir, compare_pair_fn, errors)
+    except Exception as e:  # noqa: BLE001 — nothing here may stop the export or the site build
+        errors.append(f"{type(e).__name__}: {_detail(e)}")
+    error = "; ".join(errors) or None
+    _finish(conn, fetch, now, not errors, error)
+    return ReleaseRunResult(not errors, published, replaced, downloaded, computed, error)
+
+
+def _download_changed(conn, client, now, raw_dir: Path, cur: list[ReleaseResource], download_fn, clock,
+                      budget_s: float, errors: list[str]) -> int:
+    """Download every listed release whose catalogue entry changed. A City failure writes one public event per run;
+    anything else (a full disk, our own time budget) is recorded on the fetch row only."""
+    deadline = clock() + budget_s
+    outage = False
     downloaded = 0
-    for r in cur:
+    for i, r in enumerate(cur):
         row = conn.execute("SELECT file_version FROM releases WHERE year=?", (r.year,)).fetchone()
         dest = raw_dir / f"{r.year}.zip"
         if row["file_version"] == r.version and dest.exists():
             continue
+        if clock() > deadline:
+            left = [x.year for x in cur[i:]]
+            errors.append(f"download time budget spent; left for the next run: {', '.join(left)}")
+            break
         try:
-            sha, n = download_fn(client, r, dest)
+            sha, n = download_fn(client, r, dest, deadline=deadline)
         except SourceUnavailable as e:
-            if not errors:  # one outage event per run, however many files failed
+            if not outage:  # one outage event per run, however many files failed; its note is the public message
                 write_event(conn, now, Event("source_unavailable", SOURCE, note=str(e)))
-            errors.append(str(e))
+                outage = True
+            errors.append(_detail(e))
+            continue
+        except Exception as e:  # noqa: BLE001 — e.g. a full disk: ours, not the City's
+            errors.append(f"{r.year} release download: {type(e).__name__}: {e}")
             continue
         conn.execute("UPDATE releases SET file_version=?, file_sha256=?, polygons=? WHERE year=?",
                      (r.version, sha, n, r.year))
         downloaded += 1
+    return downloaded
 
-    computed = 0
+
+def _compute_pairs(conn, now, raw_dir: Path, compare_pair_fn, errors: list[str]) -> int:
     tiles = latest_index(conn)
-    if tiles is not None:
-        th = tiles_hash(tiles)
-        outlines = {n: t.outline for n, t in tiles.items()}
-        shas = {r["year"]: r["file_sha256"] for r in conn.execute("SELECT year, file_sha256 FROM releases")}
-        # The chain is every release ever seen: one the City stops listing still sits between its neighbours.
-        years = sorted(shas)
-        for old, new in itertools.pairwise(years):
-            old_zip, new_zip = raw_dir / f"{old}.zip", raw_dir / f"{new}.zip"
-            if not (shas.get(old) and shas.get(new) and old_zip.exists() and new_zip.exists()):
-                continue
-            p = conn.execute("SELECT * FROM pairs WHERE old=? AND new=?", (old, new)).fetchone()
-            if p and (p["method"], p["old_sha256"], p["new_sha256"], p["tiles_hash"]) == (
-                    METHOD_VERSION, shas[old], shas[new], th):
-                continue
-            try:
-                counts = compare_pair_fn(old_zip, new_zip, old, new, outlines)
-                _tx(conn, lambda old=old, new=new, counts=counts: _store_pair(conn, now, old, new, shas, th, counts))
-            except Exception as e:  # noqa: BLE001 — a crash here must not stop the tile watch or the build
-                errors.append(f"{old}→{new}: {e!r}")
-                continue
-            computed += 1
-
-    error = "; ".join(errors) or None
-    _finish(conn, fetch, now, not errors, error)
-    return ReleaseRunResult(not errors, published, replaced, downloaded, computed, error)
+    if tiles is None:
+        return 0
+    computed = 0
+    th = tiles_hash(tiles)
+    outlines = {n: t.outline for n, t in tiles.items()}
+    shas = {r["year"]: r["file_sha256"] for r in conn.execute("SELECT year, file_sha256 FROM releases")}
+    # The chain is every release ever seen: one the City stops listing still sits between its neighbours.
+    years = sorted(shas)
+    for old, new in itertools.pairwise(years):
+        old_zip, new_zip = raw_dir / f"{old}.zip", raw_dir / f"{new}.zip"
+        if not (shas.get(old) and shas.get(new) and old_zip.exists() and new_zip.exists()):
+            continue
+        p = conn.execute("SELECT * FROM pairs WHERE old=? AND new=?", (old, new)).fetchone()
+        if p and (p["method"], p["old_sha256"], p["new_sha256"], p["tiles_hash"]) == (
+                METHOD_VERSION, shas[old], shas[new], th):
+            continue
+        try:
+            counts = compare_pair_fn(old_zip, new_zip, old, new, outlines)
+            _tx(conn, lambda old=old, new=new, counts=counts: _store_pair(conn, now, old, new, shas, th, counts))
+        except Exception as e:  # noqa: BLE001 — a crash here must not stop the tile watch or the build
+            errors.append(f"{old}→{new}: {e!r}")
+            continue
+        computed += 1
+    return computed
 
 
 def _store_pair(conn, now, old: str, new: str, shas: dict, th: str, counts: dict[str, dict[str, int]]) -> None:

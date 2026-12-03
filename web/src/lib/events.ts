@@ -48,6 +48,13 @@ export function eventTitle(e: TwEvent): string {
   }
 }
 
+/** Where an event's title links: its tile on the map, the methods page for a release, nothing for an outage. */
+export function eventHref(e: TwEvent): string | null {
+  if (e.kind === 'tracking_started' || e.kind === 'source_unavailable') return null;
+  if (e.kind === 'release_published' || e.kind === 'release_replaced' || / release$/.test(e.subject)) return '/methods/';
+  return `/?tile=${encodeURIComponent(e.subject)}`;
+}
+
 /** The Toronto calendar date of an ISO instant, as YYYY-MM-DD. */
 export function torontoDay(iso: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' })

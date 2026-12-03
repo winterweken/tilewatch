@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from tilewatch import config
-from tilewatch.compare import COUNT_KEYS, OUTSIDE
+from tilewatch.compare import COUNT_KEYS, METHOD_VERSION, OUTSIDE
 from tilewatch.events import iso
 from tilewatch.observe import last_good_obs, latest_index, served_in
 from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
@@ -55,9 +55,18 @@ def _file_view(conn, tile: str, fmt: str, url: str, dates, years: list[str],
 
 
 def _pair_counts(conn) -> dict[str, dict[tuple[str, str], dict[str, int]]]:
-    """Every stored per-tile count, by tile, then by (old, new)."""
+    """Every per-tile count that still describes the releases on disk, by tile, then by (old, new).
+
+    A pair cut from an earlier copy of either release (the City replaced it and the recompute hasn't succeeded) or by an
+    older method is left out, so the files that need it read "not known yet" rather than a verdict from stale counts.
+    """
     out: dict[str, dict[tuple[str, str], dict[str, int]]] = {}
-    for r in conn.execute("SELECT * FROM pair_tiles ORDER BY old, new"):
+    rows = conn.execute(
+        "SELECT pt.* FROM pair_tiles pt JOIN pairs p ON p.old = pt.old AND p.new = pt.new "
+        "JOIN releases a ON a.year = p.old JOIN releases b ON b.year = p.new "
+        "WHERE p.method = ? AND p.old_sha256 = a.file_sha256 AND p.new_sha256 = b.file_sha256 "
+        "ORDER BY pt.old, pt.new", (METHOD_VERSION,))
+    for r in rows:
         out.setdefault(r["tile"], {})[(r["old"], r["new"])] = {k: r[k] for k in COUNT_KEYS}
     return out
 

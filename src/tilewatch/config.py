@@ -12,6 +12,9 @@ FILE_BASE = "https://opendata.toronto.ca/city.planning/3d-massing"
 HEAD_WORKERS = 4
 HEAD_ATTEMPTS = 3
 HEAD_BACKOFF_S = (1.0, 2.0, 4.0)
+# Wall-clock budget for one night's release downloads; what is left waits for the next run. The systemd unit gives the
+# whole run (observe, releases, export, site build) an hour.
+DOWNLOAD_BUDGET_S = 20 * 60
 TIMEOUT_S = 20.0
 STALE_AFTER_HOURS = 48
 

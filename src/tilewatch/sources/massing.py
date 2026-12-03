@@ -113,24 +113,33 @@ def fetch_releases(client: httpx.Client, sleep: Callable[[float], None] = time.s
 
 
 def download_release(client: httpx.Client, r: ReleaseResource, dest: Path,
-                     sleep: Callable[[float], None] = time.sleep) -> tuple[str, int]:
-    """Download a release zip to dest, checked before it replaces any earlier copy. Returns (sha256, polygons)."""
+                     sleep: Callable[[float], None] = time.sleep, deadline: float | None = None,
+                     clock: Callable[[], float] = time.monotonic) -> tuple[str, int]:
+    """Download a release zip to dest, checked before it replaces any earlier copy. Returns (sha256, polygons).
+
+    deadline is a clock() value: past it the download is abandoned, so a slow server cannot hold up the nightly build.
+    """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.stem}.tmp.zip")  # GDAL opens /vsizip/ only on a .zip name
     try:
-        sha, n = _download_to(client, r, tmp, sleep)
+        sha, n = _download_to(client, r, tmp, sleep, deadline, clock)
         os.replace(tmp, dest)
         return sha, n
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def _download_to(client, r: ReleaseResource, tmp: Path, sleep) -> tuple[str, int]:
+def _download_to(client, r: ReleaseResource, tmp: Path, sleep, deadline, clock) -> tuple[str, int]:
+    def in_time():
+        if deadline is not None and clock() > deadline:
+            raise SourceUnavailable(f"{r.year} release download: took too long")
+
     error = "no answer"
     for attempt in range(config.HEAD_ATTEMPTS):
         if attempt:
             sleep(config.HEAD_BACKOFF_S[attempt - 1])
+        in_time()
         digest, size = hashlib.sha256(), 0
         try:
             with client.stream("GET", r.url, follow_redirects=False, timeout=DOWNLOAD_TIMEOUT,
@@ -143,6 +152,7 @@ def _download_to(client, r: ReleaseResource, tmp: Path, sleep) -> tuple[str, int
                 limit = MAX_DOWNLOAD_BYTES if r.size is None else min(r.size, MAX_DOWNLOAD_BYTES)
                 with open(tmp, "wb") as f:
                     for chunk in resp.iter_bytes():
+                        in_time()
                         size += len(chunk)
                         if size > limit:
                             raise SourceUnavailable(f"{r.year} release download: more than {limit} bytes")
@@ -167,7 +177,8 @@ def _check(r: ReleaseResource, tmp: Path, size: int) -> int:
     try:
         n = int(pyogrio.read_info(f"/vsizip/{tmp}/{shp}")["features"])
     except Exception as e:  # GDAL raises its own error types for a damaged file
-        raise SourceUnavailable(f"{r.year} release download: unreadable shapefile ({e})") from e
+        # The GDAL message names the local path; it stays on the cause, out of the public event note.
+        raise SourceUnavailable(f"{r.year} release download: unreadable shapefile") from e
     if n <= 0:
         raise SourceUnavailable(f"{r.year} release download: no polygons")
     return n

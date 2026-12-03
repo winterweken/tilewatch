@@ -181,3 +181,15 @@ def test_no_pairs_yet_exports_unknown(conn, tmp_path):
     assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "stale": 0, "unknown": 1}
     assert s["pairs"] == [] and s["latest_release"] == "2025"
     assert read(tmp_path / "tiles/50G_NORTH3.json")["pairs"] == []
+
+
+def test_a_pair_left_from_an_older_copy_of_a_release_reads_not_known(conn, tmp_path):
+    # 2022 was replaced by the City and its recompute failed: the stored 2022→2023 pair was cut from the old copy, so
+    # the 2021 SketchUp file of 50G_NORTH3 must read "not known yet", never "unchanged" from out-of-date counts.
+    _with_pairs(conn, {})
+    conn.execute("UPDATE releases SET file_sha256='sha2022-new' WHERE year='2022'")
+    export(conn, tmp_path, NOW)
+    v = read(tmp_path / "tiles/50G_NORTH3.json")["skp"]["verdict"]
+    assert v["status"] == "unknown" and ["2021", "2022"] in v["missing"] and ["2022", "2023"] in v["missing"]
+    assert {(p["old"], p["new"]) for p in read(tmp_path / "summary.json")["pairs"]}.isdisjoint(
+        {("2021", "2022"), ("2022", "2023")})

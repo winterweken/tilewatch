@@ -73,3 +73,22 @@ describe('release events', () => {
       'Some City data is more than 48 hours old: massing releases. Showing the last good data.');
   });
 });
+
+import { eventHref } from '../src/lib/events';
+
+describe('eventHref', () => {
+  it('links tile events to the tile on the map', () => {
+    expect(eventHref(ev('tile_file_changed', '50G_NORTH3'))).toBe('/?tile=50G_NORTH3');
+    expect(eventHref(ev('no_longer_listed', '52K'))).toBe('/?tile=52K');
+  });
+  it('links release events to the methods page, never to a tile that does not exist', () => {
+    expect(eventHref(ev('release_published', '2026 release'))).toBe('/methods/');
+    expect(eventHref(ev('release_replaced', '2023 release'))).toBe('/methods/');
+    expect(eventHref(ev('no_longer_listed', '2022 release'))).toBe('/methods/');
+  });
+  it('does not link outages or the start of tracking', () => {
+    expect(eventHref(ev('source_unavailable', 'massing_releases'))).toBeNull();
+    expect(eventHref(ev('source_unavailable', 'tile_index'))).toBeNull();
+    expect(eventHref(ev('tracking_started', 'tilewatch'))).toBeNull();
+  });
+});

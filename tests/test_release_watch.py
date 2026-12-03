@@ -181,3 +181,75 @@ def test_no_tile_index_skips_pairs(tmp_path):
     f = Fakes()
     r = run(c, tmp_path, f, catalogue())
     assert r.ok and r.downloaded == 9 and f.pairs == [] and pairs(c) == []
+
+
+def test_an_unexpected_download_error_is_recorded_not_raised(conn, tmp_path):
+    f = Fakes()
+
+    def disk_full(client, r, dest, **kw):
+        if r.year == "2019":
+            raise OSError(28, "No space left on device")
+        return f.download(client, r, dest, **kw)
+
+    r = run_releases(conn, None, NOW, tmp_path / "massing", fetch_fn=catalogue(), download_fn=disk_full,
+                     compare_pair_fn=f.compare)
+    assert not r.ok and "No space left" in r.error
+    assert events(conn) == []  # an internal failure is not a City outage
+    assert ("2023", "2025") in pairs(conn)
+    row = conn.execute("SELECT ok, finished_at, error FROM fetches WHERE source='massing_releases'").fetchone()
+    assert row["ok"] == 0 and row["finished_at"] and "No space left" in row["error"]
+
+
+def test_a_malformed_catalogue_is_recorded_not_raised(conn, tmp_path):
+    def broken(client, **kw):
+        raise AttributeError("'str' object has no attribute 'get'")
+
+    r = run(conn, tmp_path, Fakes(), broken)
+    assert not r.ok and "AttributeError" in r.error
+    row = conn.execute("SELECT ok, finished_at FROM fetches WHERE source='massing_releases'").fetchone()
+    assert row["ok"] == 0 and row["finished_at"]
+
+
+def test_the_public_outage_note_never_carries_the_server_path(conn, tmp_path):
+    f = Fakes()
+
+    def unreadable(client, r, dest, **kw):
+        if r.year == "2019":
+            raise SourceUnavailable("2019 release download: unreadable shapefile") from RuntimeError(
+                "/vsizip//var/lib/tilewatch/raw/massing/2019.tmp.zip/x.shp: not recognized")
+        return f.download(client, r, dest, **kw)
+
+    run_releases(conn, None, NOW, tmp_path / "massing", fetch_fn=catalogue(), download_fn=unreadable,
+                 compare_pair_fn=f.compare)
+    note = conn.execute("SELECT note FROM events WHERE kind='source_unavailable'").fetchone()[0]
+    assert note == "2019 release download: unreadable shapefile"
+    assert "/var/lib" in conn.execute("SELECT error FROM fetches WHERE source='massing_releases'").fetchone()[0]
+
+
+def test_downloads_stop_when_the_time_budget_is_spent(conn, tmp_path):
+    f = Fakes()
+    clock = [0.0]
+
+    def slow(client, r, dest, deadline=None, **kw):
+        clock[0] += 400  # each download takes 400 s
+        return f.download(client, r, dest)
+
+    r = run_releases(conn, None, NOW, tmp_path / "massing", fetch_fn=catalogue(), download_fn=slow,
+                     compare_pair_fn=f.compare, clock=lambda: clock[0], download_budget_s=1000)
+    assert f.downloads == ["2016", "2017", "2018"]
+    assert not r.ok and "time" in r.error and r.downloaded == 3
+    assert events(conn) == []  # our own budget, not a City outage
+    assert pairs(conn) == [("2016", "2017"), ("2017", "2018")]
+
+
+def test_the_deadline_reaches_the_downloader(conn, tmp_path):
+    seen = []
+    f = Fakes()
+
+    def spy(client, r, dest, deadline=None, **kw):
+        seen.append(deadline)
+        return f.download(client, r, dest)
+
+    run_releases(conn, None, NOW, tmp_path / "massing", fetch_fn=catalogue(), download_fn=spy,
+                 compare_pair_fn=f.compare, clock=lambda: 50.0, download_budget_s=1000)
+    assert set(seen) == {1050.0}
