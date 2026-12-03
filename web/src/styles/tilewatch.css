@@ -22,6 +22,47 @@
   .tw-event__note { grid-column: 1; color: var(--fg-2); font-size: 0.9375rem; }
   .tw-event__time { grid-row: 1; grid-column: 2; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--fg-3); }
 
+  /* Tile pages */
+  .tw-title--mono { font-family: var(--font-mono); font-weight: 500; letter-spacing: -.02em; }
+  .tw-tile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--space-5); margin-block-end: var(--space-7); }
+  .tw-tile__file { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-glass); background: var(--surface); }
+  .tw-tile__format { margin: 0 0 var(--space-3); font-family: var(--font-mono); font-weight: 400; font-size: 0.8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-3); }
+  .tw-tile__verdict { margin: 0 0 var(--space-3); font-size: 1.125rem; line-height: 1.4; font-weight: 500; color: var(--ink); }
+  .tw-tile__note { margin: var(--space-3) 0; font-size: 0.9375rem; line-height: 1.5; color: var(--fg-2); }
+  .tw-tile__facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: var(--space-4) 0; }
+  .tw-tile__facts dt { font-size: 0.8125rem; color: var(--fg-3); }
+  .tw-tile__facts dd { margin: 2px 0 0; font-family: var(--font-mono); font-size: 0.9375rem; color: var(--ink); }
+  .tw-tile__file a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); }
+  .tw-tile__section { margin-block-end: var(--space-7); }
+  .tw-tile__section h2 { margin: 0 0 var(--space-4); font-family: var(--font-display); font-weight: 600; font-size: 1.5rem; letter-spacing: -.02em; color: var(--ink); }
+
+  /* Release chart: night ground in both themes, where the series colours were validated. */
+  .tw-chart { margin: 0; }
+  .tw-chart__caption { margin: 0 0 var(--space-3); font-size: 0.9375rem; color: var(--fg-2); }
+  .tw-chart__plot { padding: var(--space-5); border-radius: var(--radius-glass); background: var(--night); border: 1px solid var(--line);
+    --series-added: var(--ramp-1);
+    --series-reshaped: color-mix(in srgb, var(--ramp-3) 75%, var(--night));
+    --series-removed: color-mix(in srgb, var(--ramp-0) 65%, var(--on-night)); }
+  .tw-chart__legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-4); padding: 0; font-size: 0.875rem; color: var(--on-night-2); }
+  .tw-chart__legend li { display: inline-flex; align-items: center; gap: 8px; }
+  .tw-chart__key { width: 12px; height: 12px; border-radius: 3px; }
+  .tw-chart__groups { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+  .tw-chart__group { display: grid; grid-template-columns: 6.5rem 1fr; align-items: center; gap: var(--space-3); }
+  .tw-chart__pair { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-2); }
+  .tw-chart__bars { display: grid; gap: 2px; min-width: 0; }
+  .tw-chart__row { display: flex; align-items: center; gap: 8px; min-height: 12px; }
+  .tw-chart__bar { flex: none; height: 8px; border-radius: 0 4px 4px 0; }
+  .tw-chart__value { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1; color: var(--on-night-3); }
+  .tw-chart__bar--added, .tw-chart__key--added { background: var(--series-added); }
+  .tw-chart__bar--reshaped, .tw-chart__key--reshaped { background: var(--series-reshaped); }
+  .tw-chart__bar--removed, .tw-chart__key--removed { background: var(--series-removed); }
+  .tw-chart__table { width: 100%; margin-top: var(--space-4); border-collapse: collapse; font-size: 0.9375rem; }
+  .tw-chart__table th, .tw-chart__table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+  .tw-chart__table th:first-child { text-align: left; font-weight: 400; }
+  .tw-chart__table td, .tw-chart__table tbody th { font-family: var(--font-mono); font-size: 0.875rem; color: var(--ink); }
+  .tw-chart__table thead th { font-size: 0.8125rem; font-weight: 500; color: var(--fg-3); }
+  .tw-chart__empty { color: var(--fg-2); }
+
   .tw-footer__notice { max-width: 1180px; margin: 0 auto var(--space-4); padding-inline: var(--space-5); font-size: 0.875rem; color: var(--fg-3); }
   .tw-footer__notice a, .ndy-footer__bar a { color: inherit; }
 

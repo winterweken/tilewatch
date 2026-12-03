@@ -1,0 +1,58 @@
+---
+/**
+ * Footprint changes per release pair: one group per pair, a bar each for added, reshaped and removed, on one shared
+ * scale. Drawn on night ground in both themes, where the series colours were validated (teal, amber mixed toward night,
+ * ramp-0 lifted toward the night ink: lightness band, CVD and contrast all pass on #121212 and #0B0B0A).
+ * Bars are HTML so the labels keep their size on a phone; values sit beside the bars in text inks, and the same
+ * numbers are in the table below. No client script.
+ */
+interface Pair { old: string; new: string; added: number; reshaped: number; removed: number }
+interface Props { pairs: Pair[]; caption: string }
+
+const { pairs, caption } = Astro.props;
+const SERIES = [
+  { key: 'added', label: 'Added' },
+  { key: 'reshaped', label: 'Reshaped' },
+  { key: 'removed', label: 'Removed' },
+] as const;
+const max = Math.max(1, ...pairs.flatMap((p) => SERIES.map((s) => p[s.key])));
+const n = (v: number) => v.toLocaleString('en-CA');
+// The bar scales inside the row less the room kept for its value label, so proportions hold up to the longest bar.
+const width = (v: number) => (v === 0 ? '0' : `max(2px, calc((100% - 4.5rem) * ${(v / max).toFixed(4)}))`);
+---
+<figure class="tw-chart">
+  <figcaption class="tw-chart__caption">{caption}</figcaption>
+  {pairs.length === 0 ? <p class="tw-chart__empty">No release pairs compared yet.</p> : (
+    <div class="tw-chart__plot">
+      <ul class="tw-chart__legend" aria-hidden="true">
+        {SERIES.map((s) => <li><span class={`tw-chart__key tw-chart__key--${s.key}`} />{s.label}</li>)}
+      </ul>
+      <ol class="tw-chart__groups" aria-hidden="true">
+        {pairs.map((p) => (
+          <li class="tw-chart__group">
+            <span class="tw-chart__pair">{p.old}→{p.new}</span>
+            <div class="tw-chart__bars">
+              {SERIES.map((s) => (
+                <div class="tw-chart__row" title={`${p.old}→${p.new}: ${n(p[s.key])} ${s.key}`}>
+                  <span class={`tw-chart__bar tw-chart__bar--${s.key}`} style={`width: ${width(p[s.key])}`} />
+                  <span class="tw-chart__value">{n(p[s.key])}</span>
+                </div>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )}
+  {pairs.length > 0 && (
+    <table class="tw-chart__table">
+      <caption class="ndy-sr">{caption}</caption>
+      <thead><tr><th scope="col">Releases</th>{SERIES.map((s) => <th scope="col">{s.label}</th>)}</tr></thead>
+      <tbody>
+        {pairs.map((p) => (
+          <tr><th scope="row">{p.old}→{p.new}</th>{SERIES.map((s) => <td>{n(p[s.key])}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  )}
+</figure>

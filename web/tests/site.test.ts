@@ -61,3 +61,15 @@ describe('staleSources (checked in the browser, so a stopped build still warns)'
     expect(staleSources(status, new Date('2026-12-01T10:00:00Z'))).toEqual(['tile_index', 'tile_files']);
   });
 });
+
+describe('release events', () => {
+  it('names the release kinds and the new source', () => {
+    expect(eventTitle(ev('release_published', '2026 release'))).toBe('2026 release published');
+    expect(eventTitle(ev('release_replaced', '2023 release'))).toBe('2023 release: file replaced by the City');
+    expect(eventTitle(ev('source_unavailable', 'massing_releases'))).toBe('City massing releases unavailable');
+  });
+  it('names massing releases in the stale notice', () => {
+    expect(staleNotice({ stale_sources: ['massing_releases'] })).toBe(
+      'Some City data is more than 48 hours old: massing releases. Showing the last good data.');
+  });
+});
