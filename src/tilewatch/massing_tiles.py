@@ -1,6 +1,6 @@
 """The 3D layer's tile file: the latest release's footprints and heights as massing.pmtiles (design: 3D massing).
 
-Rebuilt only when the release's sha256 differs from the one recorded in massing.json. A failed build never touches the
+Rebuilt only when the release's sha256 or TILE_VERSION differs from what massing.json records. A failed build never touches the
 last good file: tippecanoe writes to a temp name that is renamed into place only on success.
 """
 import json
@@ -23,6 +23,10 @@ from tilewatch.events import iso
 
 STDERR_MAX = 500
 PREV = "massing.prev.pmtiles"
+# Bump when the tippecanoe options change, so the next nightly run rebuilds an unchanged release.
+# 2: tiles start at z14 (z13 tiles were up to 360 KB and drawn nearly transparent) and are capped at 100 KB.
+TILE_VERSION = 2
+MIN_ZOOM, MAX_ZOOM, MAX_TILE_BYTES = 14, 16, 100_000
 
 
 @dataclass
@@ -77,13 +81,13 @@ def _commit(tmp_pmtiles: Path, pmtiles: Path, tmp_sidecar: Path, sidecar: Path) 
     prev.unlink(missing_ok=True)
 
 
-def _recorded_sha(sidecar: Path) -> str | None:
-    """The sha the last build recorded; a missing or corrupt sidecar counts as none, so the layer is rebuilt."""
+def _is_current(sidecar: Path, sha: str) -> bool:
+    """True when the last build recorded this sha and this TILE_VERSION; a missing or corrupt sidecar is not."""
     try:
         data = json.loads(sidecar.read_text())
-        return data.get("sha256") if isinstance(data, dict) else None
     except (OSError, ValueError):
-        return None
+        return False
+    return isinstance(data, dict) and data.get("sha256") == sha and data.get("version") == TILE_VERSION
 
 
 def _stderr(e: BaseException) -> str:
@@ -122,7 +126,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
     pmtiles, sidecar = out_dir / "massing.pmtiles", out_dir / "massing.json"
     _clear_leftovers(out_dir)
     try:
-        if pmtiles.exists() and _recorded_sha(sidecar) == sha:
+        if pmtiles.exists() and _is_current(sidecar, sha):
             return MassingResult("unchanged", year)
         out_dir.mkdir(parents=True, exist_ok=True)
         # The work folder lives in the state dir, never in the published data dir: a killed run must not leave a
@@ -135,10 +139,11 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
                 for f in features(load_release(year, zip_path)):
                     fh.write(json.dumps(f, separators=(",", ":")) + "\n")
                     n += 1
-            cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), "-l", "massing", "-Z13", "-z16",
-                   "--drop-smallest-as-needed", "-P", "--force", "-q", str(lines)]
+            cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), "-l", "massing", f"-Z{MIN_ZOOM}",
+                   f"-z{MAX_ZOOM}", f"--maximum-tile-bytes={MAX_TILE_BYTES}", "--drop-smallest-as-needed", "-P", "--force", "-q", str(lines)]
             run_fn(cmd, check=True, capture_output=True)
-            tmp_sidecar = _stage_json(sidecar, {"year": year, "sha256": sha, "buildings": n, "built_at": iso(now)})
+            tmp_sidecar = _stage_json(sidecar, {"year": year, "sha256": sha, "version": TILE_VERSION,
+                                                     "buildings": n, "built_at": iso(now)})
             _commit(tmp_pmtiles, pmtiles, tmp_sidecar, sidecar)
         finally:
             shutil.rmtree(work, ignore_errors=True)

@@ -85,10 +85,12 @@ def test_builds_then_skips_same_sha(tmp_path):
     r1 = build_massing(conn, raw, out, NOW, run_fn=fake)
     assert r1.status == "built" and r1.year == "2025" and (out / "massing.pmtiles").exists()
     side = json.loads((out / "massing.json").read_text())
-    assert side == {"year": "2025", "sha256": "a", "buildings": 2, "built_at": "2026-12-03T09:00:00Z"}
+    assert side == {"year": "2025", "sha256": "a", "version": massing_tiles.TILE_VERSION, "buildings": 2,
+                    "built_at": "2026-12-03T09:00:00Z"}
     assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
     assert fake.argv[fake.argv.index("-o") + 1].endswith(".pmtiles")  # tippecanoe picks the format by extension
-    assert "-Z13" in fake.argv and "-z16" in fake.argv
+    assert "-Z14" in fake.argv and "-z16" in fake.argv  # no z13: those tiles were huge and drawn nearly transparent
+    assert "--maximum-tile-bytes=100000" in fake.argv
     assert fake.argv[fake.argv.index("-t") + 1] == str(Path(fake.argv[-1]).parent)  # scratch goes with the work folder
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
@@ -102,6 +104,18 @@ def test_rebuilds_when_the_city_replaces_the_release(tmp_path):
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
     assert fake.calls == 2
     assert json.loads((out / "massing.json").read_text())["sha256"] == "b"
+
+
+def test_rebuilds_an_unchanged_release_when_the_tile_version_changes(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    fake = Fake()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    side = json.loads((out / "massing.json").read_text())
+    del side["version"]  # a file from before TILE_VERSION existed
+    (out / "massing.json").write_text(json.dumps(side))
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
+    assert fake.calls == 2
+    assert json.loads((out / "massing.json").read_text())["version"] == massing_tiles.TILE_VERSION
 
 
 def test_failure_keeps_the_last_good_file(tmp_path):
@@ -193,7 +207,6 @@ def test_no_zip_is_no_release(tmp_path):
 def test_null_sha_is_no_release(tmp_path):
     conn, raw, out = _setup(tmp_path, sha=None)
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "no_release"
-
 
 
 def test_corrupt_sidecar_rebuilds(tmp_path):

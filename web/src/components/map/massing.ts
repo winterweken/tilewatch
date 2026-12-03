@@ -23,11 +23,17 @@ export function heightKey(): { key: string; label: string; token: string }[] {
   return HEIGHT_STOPS.map(([h, token], i) => ({ key: token, token, label: `${h}${i === HEIGHT_STOPS.length - 1 ? '+' : ''} m` }));
 }
 
-/** Tile fill opacity. Buildings start at z13, so the tiles dim only from there; at city scale they keep their full look.
- * 0.3025 at z13 is the original 10→0.55, 14→0.22 line evaluated at z13, so with massing off nothing changes. */
+/** The massing tiles start at z14 (massing_tiles.MIN_ZOOM); the buildings fade in from there and are fully drawn at
+ * MASSING_FULL. Clicks pick buildings only from MASSING_CLICK, once they are visible enough to aim at. */
+export const MASSING_MIN = 14;
+export const MASSING_FULL = 14.5;
+export const MASSING_CLICK = 14.25;
+
+/** Tile fill opacity. Buildings start at z14, so the tiles dim only from there; at city scale they keep their full look.
+ * With massing off this is the original 10→0.55, 14→0.22 line. */
 export function tileFillOpacity(massingOn: boolean): ExpressionSpecification {
   const k = massingOn ? 0.5 : 1;
-  return ['interpolate', ['linear'], ['zoom'], 10, 0.55, 13, 0.3025, 14, 0.22 * k] as ExpressionSpecification;
+  return ['interpolate', ['linear'], ['zoom'], 10, 0.55, MASSING_MIN, 0.22, MASSING_FULL, 0.22 * k] as ExpressionSpecification;
 }
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && !Number.isNaN(v);
