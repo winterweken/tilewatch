@@ -46,6 +46,8 @@
   .tw-pane__title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.75rem; line-height: 1.08; letter-spacing: -.03em; color: var(--on-night); }
   .tw-pane__text { margin: var(--space-3) 0 0; font-size: 0.9375rem; line-height: 1.5; color: var(--on-night-2); }
   .tw-pane__notice { margin: var(--space-3) 0 0; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--glass-dark-edge); color: var(--on-night); font-size: 0.875rem; }
+  .tw-pane__counts { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night); }
+  .tw-pane__verdict { margin: 0 0 var(--space-3); font-size: 1rem; line-height: 1.4; font-weight: 500; color: var(--on-night); }
   .tw-pane__error { margin: var(--space-2) 0 0; font-size: 0.875rem; color: var(--on-night); }
   .tw-search { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
   .tw-search input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill); border: 1px solid var(--strong); background: transparent; color: var(--on-night); font-family: var(--font-mono); font-size: 0.875rem; }
@@ -75,6 +77,7 @@
     /* The nav wraps to three rows on a phone (about 172px), so the summary sits below it and drops its prose. */
     .tw-pane--head { top: 184px; padding: var(--space-4); }
     .tw-pane--head .tw-pane__kicker, .tw-pane--head .tw-pane__text { display: none; }
+    .tw-pane--head .tw-pane__counts { display: block; }
     .tw-pane--legend { padding: var(--space-4); }
     .tw-pane--legend .tw-pane__kicker { display: none; }
     .tw-legend { grid-template-columns: 1fr 1fr; column-gap: var(--space-4); }

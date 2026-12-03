@@ -1,14 +1,14 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import TileMap from '../components/map/TileMap';
+import TileMap, { type Summary } from '../components/map/TileMap';
 import { loadJson } from '../lib/data';
 import { staleNotice } from '../lib/events';
 
-const summary = loadJson<{ tiles: number; folder: number; skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number> }>('summary.json');
+const summary = loadJson<Summary>('summary.json');
 const notice = staleNotice(loadJson<{ stale_sources: string[] }>('status.json'));
 const basemapUrl = import.meta.env.PUBLIC_BASEMAP_URL ?? '/basemap.pmtiles';
 ---
-<BaseLayout fullBleed description="Every City of Toronto 3D Massing tile, coloured by the real date of the file inside it.">
+<BaseLayout fullBleed description="Every City of Toronto 3D Massing tile, coloured by whether its file still matches the latest release.">
   <TileMap client:only="react" summary={summary} basemapUrl={basemapUrl || null} notice={notice} />
   <noscript><p class="tw-page">The map needs JavaScript. The <a href="/changes/">changelog</a> and <a href="/methods/">methods</a> work without it.</p></noscript>
 </BaseLayout>

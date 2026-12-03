@@ -1,15 +1,15 @@
 /**
  * Tile colours by the edition a file was cut from. A sequential ramp from ramp-0 (oldest) through ramp-1 (2021)
  * to ramp-2 (latest release). Never ramp-3/ramp-4: an old file is not a warning on its own.
+ * The latest release always comes from the data (summary.latest_release), so a new release re-anchors the ramp.
  */
-export const LATEST = '2025';
 const OLD_ANCHOR = 2019;
 const MID_ANCHOR = 2021;
 
 const mix = (a: string, b: string, pctA: number) =>
   pctA === 100 ? `var(--${a})` : pctA === 0 ? `var(--${b})` : `color-mix(in srgb, var(--${a}) ${pctA}%, var(--${b}))`;
 
-export function editionColour(edition: string | null | undefined, latest: string = LATEST): string {
+export function editionColour(edition: string | null | undefined, latest: string): string {
   if (!edition || edition === 'unknown') return 'var(--strong)';
   if (edition === 'pre-2016') return 'var(--ramp-0)';
   const y = Number(edition);
@@ -19,6 +19,17 @@ export function editionColour(edition: string | null | undefined, latest: string
   if (y >= top) return 'var(--ramp-2)';
   if (y <= MID_ANCHOR) return mix('ramp-0', 'ramp-1', Math.round((100 * (MID_ANCHOR - y)) / (MID_ANCHOR - OLD_ANCHOR)));
   return mix('ramp-1', 'ramp-2', Math.round((100 * (top - y)) / (top - MID_ANCHOR)));
+}
+
+export type Verdict = 'current' | 'unchanged' | 'stale' | 'unknown';
+
+const VERDICT_COLOUR: Record<Verdict, string> = {
+  current: 'var(--ramp-2)', unchanged: 'var(--ramp-1)', stale: 'var(--ramp-3)', unknown: 'var(--strong)',
+};
+
+/** Tile colours by verdict. Only stale takes a warm step; "old, unchanged" stays cool so it never reads as a warning. */
+export function verdictColour(v: Verdict | null | undefined): string {
+  return (v && VERDICT_COLOUR[v]) || 'var(--strong)';
 }
 
 const hex = (h: string) => {
@@ -42,7 +53,7 @@ export function resolveColour(css: string, tokens: Record<string, string>): stri
   return css;
 }
 
-export const TOKEN_NAMES = ['ramp-0', 'ramp-1', 'ramp-2', 'strong', 'night', 'on-night-3', 'lime'] as const;
+export const TOKEN_NAMES = ['ramp-0', 'ramp-1', 'ramp-2', 'ramp-3', 'strong', 'night', 'on-night-3', 'lime'] as const;
 
 export function readTokens(el: Element = document.documentElement): Record<string, string> {
   const cs = getComputedStyle(el);
