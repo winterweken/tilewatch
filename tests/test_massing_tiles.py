@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 import zipfile
 from datetime import UTC, datetime
 
@@ -61,6 +62,8 @@ class Fake:
         if self.fail:
             raise self.fail
         out = cmd[cmd.index("-o") + 1]
+        assert Path(cmd[-1]).parent.parent != Path(out).parent  # the work folder is not inside the public data dir
+        assert not list(Path(out).parent.glob("massing-*"))  # no work folder in the public data dir mid-build
         with open(out, "wb") as fh:
             fh.write(f"pmtiles{self.calls}".encode())
 
@@ -85,6 +88,7 @@ def test_builds_then_skips_same_sha(tmp_path):
     assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
     assert fake.argv[fake.argv.index("-o") + 1].endswith(".pmtiles")  # tippecanoe picks the format by extension
     assert "-Z13" in fake.argv and "-z16" in fake.argv
+    assert fake.argv[fake.argv.index("-t") + 1] == str(Path(fake.argv[-1]).parent)  # scratch goes with the work folder
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
 
@@ -148,3 +152,38 @@ def test_missing_pmtiles_rebuilds_despite_matching_sha(tmp_path):
     (out / "massing.pmtiles").unlink()
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
     assert fake.calls == 2 and (out / "massing.pmtiles").exists()
+
+
+def test_work_folder_is_in_the_state_dir_and_tippecanoe_scratch_follows(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    fake = Fake()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    work = Path(fake.argv[fake.argv.index("-t") + 1])
+    assert work.parent == raw.parent and work.parent != out
+    assert Path(fake.argv[-1]).parent == work
+    assert not work.exists()  # cleaned up
+    assert not list(out.glob("massing-*"))
+    assert Path(fake.argv[fake.argv.index("-o") + 1]).parent == out  # same filesystem as the final file
+
+
+def test_stale_leftovers_in_out_dir_are_removed_at_the_start(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    out.mkdir()
+    (out / "massing-old").mkdir()
+    (out / "massing-old" / "massing.geojsonl").write_text("x")
+    (out / "massing.tmp.pmtiles").write_bytes(b"x")
+    (out / "massing.pmtiles.tmp").write_bytes(b"x")
+    keep = out / "summary.json"
+    keep.write_text("{}")
+    assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "built"
+    assert not list(out.glob("massing-*")) and not (out / "massing.pmtiles.tmp").exists()
+    assert keep.exists()
+
+
+def test_stale_leftovers_are_removed_even_when_unchanged(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    build_massing(conn, raw, out, NOW, run_fn=Fake())
+    (out / "massing-old").mkdir()
+    (out / "massing.tmp.pmtiles").write_bytes(b"x")
+    assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "unchanged"
+    assert not (out / "massing-old").exists() and not (out / "massing.tmp.pmtiles").exists()

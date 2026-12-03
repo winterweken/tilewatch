@@ -89,6 +89,7 @@ def test_run_builds_massing_and_survives_its_failure(tmp_path, monkeypatch, caps
         raise RuntimeError("unexpected")
 
     monkeypatch.setattr(cli, "build_massing", crash)
+    (tmp_path / "out" / "summary.json").unlink()  # so the assertion below proves the export ran after the crash
     assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
     out = capsys.readouterr()
     assert "massing FAILED" in out.out

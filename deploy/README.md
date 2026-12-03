@@ -49,6 +49,12 @@ minutes, and about 0.5 GB of scratch disk during the build. A failed build keeps
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.
 
+After deploying the 3D massing change to an existing server, re-run `setup-server.sh` once to install tippecanoe.
+Without it, every nightly run prints `massing failed` and the layer never appears.
+
+The first nightly run after this deploy recomputes every release pair (METHOD_VERSION 2), which corrects the
+published height-change counts.
+
 ## Later: close SSH to the public
 
 Install Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh && tailscale up`). Check you can SSH over the

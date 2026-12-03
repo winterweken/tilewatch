@@ -73,6 +73,17 @@ def _stderr(e: BaseException) -> str:
     return " | " + text.strip()[:STDERR_MAX]
 
 
+def _clear_leftovers(out_dir: Path) -> None:
+    """Remove what a killed earlier run (timeout, OOM) may have left in the public data dir."""
+    if not out_dir.is_dir():
+        return
+    for p in out_dir.glob("massing-*"):
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+    for name in ("massing.tmp.pmtiles", "massing.pmtiles.tmp"):
+        (out_dir / name).unlink(missing_ok=True)
+
+
 def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subprocess.run) -> MassingResult:
     year = releases.latest_release(conn)
     row = conn.execute("SELECT file_sha256 FROM releases WHERE year=?", (year,)).fetchone()
@@ -81,11 +92,14 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
         return MassingResult("no_release", year)
     sha = row["file_sha256"]
     pmtiles, sidecar = out_dir / "massing.pmtiles", out_dir / "massing.json"
+    _clear_leftovers(out_dir)
     try:
         if pmtiles.exists() and _recorded_sha(sidecar) == sha:
             return MassingResult("unchanged", year)
         out_dir.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix="massing-", dir=out_dir))
+        # The work folder lives in the state dir, never in the published data dir: a killed run must not leave a
+        # 270 MB geojsonl where the site is served from.
+        work = Path(tempfile.mkdtemp(prefix="massing-", dir=raw_dir.parent))
         try:
             lines, tmp_pmtiles = work / "massing.geojsonl", out_dir / "massing.tmp.pmtiles"
             n = 0
@@ -93,7 +107,7 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
                 for f in features(load_release(year, zip_path)):
                     fh.write(json.dumps(f, separators=(",", ":")) + "\n")
                     n += 1
-            cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-l", "massing", "-Z13", "-z16",
+            cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), "-l", "massing", "-Z13", "-z16",
                    "--drop-smallest-as-needed", "-P", "--force", "-q", str(lines)]
             run_fn(cmd, check=True, capture_output=True)
             os.replace(tmp_pmtiles, pmtiles)
