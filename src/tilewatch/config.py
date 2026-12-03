@@ -45,3 +45,12 @@ LOTS_REFRESH_DAYS = 30
 LOTS_KEEP = 2
 # The lot file is checked nightly but replaced monthly; it reads as stale only after this long.
 STALE_AFTER_HOURS_BY_SOURCE = {"lots": 45 * 24}
+
+# Building permits: the City's two CKAN datastore tables, filtered on the server by work type.
+PERMITS_ACTIVE_RESOURCE = "6d0229af-bc54-46de-9c2b-26759b01dd05"
+PERMITS_CLEARED_RESOURCE = "a96c0ba4-3026-402b-b09d-5b1268b8f810"
+# Every spelling the City uses: "Addition(s) " carries a trailing space in some rows.
+PERMIT_WORK_FILTER = ["New Building", "Addition(s)", "Addition(s) ", "Addition"]
+PERMITS_PAGE = 32000
+MIN_ACTIVE_PERMIT_ROWS = 5000
+MIN_CLEARED_PERMIT_ROWS = 10000
