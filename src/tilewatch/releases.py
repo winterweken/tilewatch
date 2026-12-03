@@ -51,3 +51,9 @@ def listed_years(conn: sqlite3.Connection) -> list[str]:
 
 def latest_release(conn: sqlite3.Connection) -> str:
     return listed_years(conn)[-1]
+
+
+def known_years(conn: sqlite3.Connection) -> list[str]:
+    """Every release ever seen, listed or not, oldest first: the chain consecutive pairs are compared along."""
+    years = [r["year"] for r in conn.execute("SELECT year FROM releases ORDER BY year")]
+    return years or sorted(RELEASES)

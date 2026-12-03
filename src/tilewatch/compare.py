@@ -5,6 +5,7 @@ best match (highest intersection over union) among the other release's polygons,
 splits and merges come out as "reshaped". Everything here is vectorised; nothing loops per polygon in Python.
 """
 import math
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,8 @@ import numpy as np
 import pyogrio
 import pyogrio.raw
 import shapely
+
+from tilewatch.sources.massing import find_shp, shp_names
 
 SAME_IOU = 0.95
 RESHAPED_IOU = 0.30
@@ -75,13 +78,27 @@ def from_polygons(year: str, geoms, avg_height=None, max_height=None, surf_elev=
 
 
 def load_release(year: str, zip_path: Path) -> Release:
-    """Read one release's shapefile straight from its zip."""
-    path = f"/vsizip/{zip_path}/3DMassingShapefile_{year}_WGS84.shp"
-    present = set(pyogrio.read_info(path)["fields"])
+    """Read one release's shapefile straight from its zip, in Web Mercator.
+
+    Most releases are stored in EPSG:3857 already; 2016 is in lon/lat (EPSG:4326) and is projected with the same
+    spherical formula as the tile outlines. Any other frame is refused rather than compared wrongly.
+    """
+    with zipfile.ZipFile(zip_path) as z:
+        shp = find_shp(year, z.namelist())
+    if shp is None:
+        raise ValueError(f"{year} release: {shp_names(year)[0]} missing from {zip_path.name}")
+    path = f"/vsizip/{zip_path}/{shp}"
+    info = pyogrio.read_info(path)
+    crs = info["crs"]
+    if crs not in ("EPSG:3857", "EPSG:4326"):
+        raise ValueError(f"{year} release: geometry in {crs}, expected EPSG:3857 or EPSG:4326")
+    present = set(info["fields"])
     wanted = [f for f in (*_NUMERIC.values(), "HEIGHT_SRC") if f in present]
     _meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=wanted)
     data = dict(zip(wanted, fields, strict=True))
     geoms = shapely.from_wkb(wkb, on_invalid="ignore")
+    if crs == "EPSG:4326":
+        geoms = shapely.transform(geoms, _to_mercator)
     n = len(geoms)
     attrs = {k: np.asarray(data[f], dtype=float) if f in data else np.full(n, np.nan) for k, f in _NUMERIC.items()}
     src = data.get("HEIGHT_SRC")
@@ -141,6 +158,11 @@ def tile_of(geoms: np.ndarray, tiles: dict[str, dict]) -> np.ndarray:
     return out
 
 
+def _zeroed(before: np.ndarray, after: np.ndarray) -> np.ndarray:
+    """A value that was there (not NaN, not 0) and is now exactly 0."""
+    return ~np.isnan(before) & (before != 0) & (after == 0)
+
+
 def tile_counts(old: Release, new: Release, r: PairResult, tiles: dict[str, dict]) -> dict[str, dict[str, int]]:
     """Counts per tile (every tile, plus OUTSIDE). Old-side counts go by the old polygon's tile, the rest by the new."""
     t_old, t_new = tile_of(old.geoms, tiles), tile_of(new.geoms, tiles)
@@ -159,9 +181,11 @@ def tile_counts(old: Release, new: Release, r: PairResult, tiles: dict[str, dict
             flags_new.update({
                 "height_changed": on_same(np.abs(new.avg_height - old.avg_height[b]) > HEIGHT_DELTA_M),
                 "max_zeroed": on_same((old.max_height[b] > 0) & (new.max_height == 0)),
-                "src_relabel": on_same(new.height_src != old.height_src[b]),
-                "surf_zeroed": on_same((old.surf_elev[b] != 0) & (new.surf_elev == 0)),
-                "msl_zeroed": on_same((old.height_msl[b] != 0) & (new.height_msl == 0)),
+                # A field one release does not carry (2016 has none) is missing, not a relabel or a zeroing.
+                "src_relabel": on_same((old.height_src[b] != "") & (new.height_src != "")
+                                       & (new.height_src != old.height_src[b])),
+                "surf_zeroed": on_same(_zeroed(old.surf_elev[b], new.surf_elev)),
+                "msl_zeroed": on_same(_zeroed(old.height_msl[b], new.height_msl)),
             })
     counts = {t: dict.fromkeys(COUNT_KEYS, 0) for t in (*sorted(tiles), OUTSIDE)}
     for t, n in zip(*np.unique(t_old, return_counts=True), strict=True):

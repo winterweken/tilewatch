@@ -41,8 +41,18 @@ class ReleaseResource:
         return f"{self.last_modified:%Y-%m-%dT%H:%M:%SZ}|{self.size}"
 
 
-def shp_name(year: str) -> str:
-    return f"3DMassingShapefile_{year}_WGS84.shp"
+def shp_names(year: str) -> tuple[str, ...]:
+    """The shapefile's name inside a release zip: 2021 on use the first, 2016–2020 the second."""
+    return f"3DMassingShapefile_{year}_WGS84.shp", f"3DMassing_{year}_WGS84.shp"
+
+
+def find_shp(year: str, names) -> str | None:
+    """The release's shapefile among a zip's member names, if its .shp, .shx and .dbf are all there."""
+    names = set(names)
+    for shp in shp_names(year):
+        if {shp, shp[:-4] + ".shx", shp[:-4] + ".dbf"} <= names:
+            return shp
+    return None
 
 
 def _retry(fn: Callable[[], httpx.Response], sleep: Callable[[float], None]) -> httpx.Response:
@@ -150,12 +160,10 @@ def _check(r: ReleaseResource, tmp: Path, size: int) -> int:
         raise SourceUnavailable(f"{r.year} release download: {size} bytes, the catalogue says {r.size}")
     if not zipfile.is_zipfile(tmp):
         raise SourceUnavailable(f"{r.year} release download: not a zip")
-    shp = shp_name(r.year)
     with zipfile.ZipFile(tmp) as z:
-        names = set(z.namelist())
-    needed = {shp, shp[:-4] + ".shx", shp[:-4] + ".dbf"}
-    if not needed <= names:
-        raise SourceUnavailable(f"{r.year} release download: {shp} missing from the zip")
+        shp = find_shp(r.year, z.namelist())
+    if shp is None:
+        raise SourceUnavailable(f"{r.year} release download: {shp_names(r.year)[0]} missing from the zip")
     try:
         n = int(pyogrio.read_info(f"/vsizip/{tmp}/{shp}")["features"])
     except Exception as e:  # GDAL raises its own error types for a damaged file

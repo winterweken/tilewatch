@@ -140,3 +140,60 @@ def test_many_pairs_are_chunked_consistently():
     b = list(shapely.box(xs + 0.5, 0, xs + 2.5, 2))  # IoU 1.5/2.5 = 0.6 each
     r = compare(rel("a", a), rel("b", b), chunk=7)
     assert set(r.new_class) == {"reshaped"} and not r.old_removed.any()
+
+
+def _zip_release(tmp_path, year, name, geoms, crs, fields=None):
+    import zipfile
+
+    import pyogrio.raw
+
+    folder = tmp_path / f"src{year}"
+    folder.mkdir()
+    fields = fields or {}
+    pyogrio.raw.write(str(folder / f"{name}.shp"), shapely.to_wkb(np.array(geoms, dtype=object)),
+                      [np.asarray(v) for v in fields.values()], fields=list(fields), geometry_type="Polygon",
+                      crs=crs, driver="ESRI Shapefile")
+    out = tmp_path / f"{year}.zip"
+    with zipfile.ZipFile(out, "w") as z:
+        for f in folder.iterdir():
+            z.write(f, f.name)
+    return out
+
+
+def test_load_release_reprojects_a_lonlat_release(tmp_path):
+    from tilewatch.compare import load_release
+
+    lonlat = shapely.box(-79.40, 43.65, -79.39, 43.66)
+    z = _zip_release(tmp_path, "2016", "3DMassing_2016_WGS84", [lonlat], "EPSG:4326", {"Elevation": [1.0]})
+    r = load_release("2016", z)
+    assert shapely.bounds(r.geoms[0]) == pytest.approx(shapely.bounds(mercator(shapely.geometry.mapping(lonlat))))
+    assert np.isnan(r.avg_height[0]) and r.height_src[0] == ""
+
+
+def test_load_release_reads_the_newer_name_in_web_mercator(tmp_path):
+    from tilewatch.compare import load_release
+
+    z = _zip_release(tmp_path, "2025", "3DMassingShapefile_2025_WGS84", [box(0, 0, 10, 10)], "EPSG:3857",
+                     {"AVG_HEIGHT": [4.5], "HEIGHT_SRC": [" Site Plan "]})
+    r = load_release("2025", z)
+    assert shapely.bounds(r.geoms[0]).tolist() == [0, 0, 10, 10]
+    assert r.avg_height[0] == 4.5 and r.height_src[0] == "Site Plan"
+
+
+def test_load_release_refuses_an_unknown_frame(tmp_path):
+    from tilewatch.compare import load_release
+
+    z = _zip_release(tmp_path, "2030", "3DMassing_2030_WGS84", [box(0, 0, 10, 10)], "EPSG:2019")
+    with pytest.raises(ValueError, match="EPSG:2019"):
+        load_release("2030", z)
+
+
+def test_a_release_without_attribute_fields_reports_no_attribute_findings():
+    x0, y0, _, _ = shapely.bounds(mercator(_tiles()["A"]))
+    sq = [box(x0 + 10 * k, y0 + 10, x0 + 10 * k + 5, y0 + 15) for k in range(3)]
+    old = rel("2016", sq)  # 2016 carries no height fields: NaN heights, empty labels
+    new = rel("2017", sq, avg_height=[10, 10, 10], max_height=[0, 0, 0], height_src=["Lidar-Derived"] * 3,
+              surf_elev=[0, 0, 0], height_msl=[0, 0, 0])
+    a = tile_counts(old, new, compare(old, new), _tiles())["A"]
+    assert a["same"] == 3
+    assert [a[k] for k in ("height_changed", "max_zeroed", "src_relabel", "surf_zeroed", "msl_zeroed")] == [0] * 5

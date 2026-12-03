@@ -182,3 +182,20 @@ def test_download_cap_applies_even_with_a_large_size(tmp_path, monkeypatch):
         download_release(client_for(lambda r: httpx.Response(200, content=endless())), _resource(10_000_000),
                          tmp_path / "massing" / "2023.zip", sleep=no_sleep)
     assert len(served) < 20
+
+
+def test_download_accepts_the_older_file_name(tmp_path):
+    folder = tmp_path / "old2016"
+    folder.mkdir()
+    geoms = shapely.to_wkb(shapely.box(np.arange(2) * 10.0, 0, np.arange(2) * 10.0 + 5, 5))
+    pyogrio.raw.write(str(folder / "3DMassing_2016_WGS84.shp"), geoms, [np.full(2, 3.2)], fields=["Elevation"],
+                      geometry_type="Polygon", crs="EPSG:4326", driver="ESRI Shapefile")
+    src = tmp_path / "2016.src.zip"
+    with zipfile.ZipFile(src, "w") as z:
+        for f in folder.iterdir():
+            z.write(f, f.name)
+    body = src.read_bytes()
+    r = ReleaseResource("2016", "y", URL, datetime(2016, 11, 15, 14, 1, 48, tzinfo=UTC), len(body))
+    _sha, n = download_release(client_for(lambda q: httpx.Response(200, content=body)), r,
+                              tmp_path / "massing" / "2016.zip", sleep=no_sleep)
+    assert n == 2

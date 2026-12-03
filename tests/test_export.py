@@ -1,3 +1,4 @@
+import itertools
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -74,11 +75,13 @@ def test_events_newest_first(conn, tmp_path):
 
 
 def test_status_fresh_then_stale_after_48h(conn, tmp_path):
+    conn.execute("INSERT INTO fetches (source, started_at, finished_at, ok) VALUES "
+                 "('massing_releases', '2026-11-29T09:00:00Z', '2026-11-29T09:00:00Z', 1)")
     export(conn, tmp_path, NOW + timedelta(hours=47))
     assert read(tmp_path / "status.json")["stale_sources"] == []
     export(conn, tmp_path, NOW + timedelta(hours=49))
     st = read(tmp_path / "status.json")
-    assert st["stale_sources"] == ["tile_index", "tile_files"]
+    assert st["stale_sources"] == ["tile_index", "tile_files", "massing_releases"]
     assert st["sources"]["tile_index"]["last_success"] == "2026-11-29T09:00:00Z"
 
 
@@ -98,7 +101,7 @@ def test_export_survives_index_outage(conn, tmp_path):
 def test_export_before_any_index(tmp_path):
     export(db.connect(":memory:"), tmp_path, NOW)
     assert read(tmp_path / "tiles.geojson")["features"] == []
-    assert read(tmp_path / "status.json")["stale_sources"] == ["tile_index", "tile_files"]
+    assert read(tmp_path / "status.json")["stale_sources"] == ["tile_index", "tile_files", "massing_releases"]
 
 
 def test_writes_are_atomic(conn, tmp_path):
@@ -128,3 +131,53 @@ def test_moved_link_not_described_by_the_old_files_check(conn, tmp_path):
 def test_checked_link_is_marked_checked(conn, tmp_path):
     export(conn, tmp_path, NOW)
     assert read(tmp_path / "tiles/50G_NORTH3.json")["skp"]["checked"] is True
+
+
+SEED_YEARS = ["2016", "2017", "2018", "2019", "2020", "2021", "2022", "2023", "2025"]
+COUNTS = ("polygons_old", "polygons_new", "same", "reshaped", "added", "removed", "height_changed", "max_zeroed",
+          "src_relabel", "surf_zeroed", "msl_zeroed")
+
+
+def _with_pairs(c, changes):
+    from tilewatch.releases import RELEASES
+    for y in SEED_YEARS:
+        c.execute("INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, size, listed, "
+                  "first_seen, file_sha256) VALUES (?,?,?,?,?,1,1,'2026-12-03T09:00:00Z',?)",
+                  (y, RELEASES[y].isoformat(), "r", "u", RELEASES[y].isoformat() + "T00:00:00Z", "sha" + y))
+    for a, b in itertools.pairwise(SEED_YEARS):
+        c.execute("INSERT INTO pairs VALUES (?,?,1,?,?,'h','2026-12-03T09:00:00Z')", (a, b, "sha" + a, "sha" + b))
+        for t in ("50G_NORTH3", "52K", "_outside"):
+            row = dict.fromkeys(COUNTS, 0)
+            row.update(changes.get((a, b, t), {}))
+            c.execute(f"INSERT INTO pair_tiles (old, new, tile, {', '.join(COUNTS)}) VALUES (?,?,?,{','.join('?' * 11)})",
+                      (a, b, t, *[row[k] for k in COUNTS]))
+
+
+def test_summary_has_verdicts_and_pair_totals(conn, tmp_path):
+    _with_pairs(conn, {("2022", "2023", "50G_NORTH3"): {"added": 4, "src_relabel": 9},
+                       ("2022", "2023", "_outside"): {"added": 1}})
+    export(conn, tmp_path, NOW)
+    s = read(tmp_path / "summary.json")
+    assert s["latest_release"] == "2025"
+    assert [r["year"] for r in s["releases"]] == SEED_YEARS and s["releases"][-1]["published"] == "2025-12-02"
+    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "stale": 1, "unknown": 0}
+    p = {(x["old"], x["new"]): x for x in s["pairs"]}
+    assert len(p) == 8
+    assert p[("2022", "2023")] == {"old": "2022", "new": "2023", "added": 5, "reshaped": 0, "removed": 0,
+                                   "tiles_changed": 1, "outside_grid": {"added": 1, "reshaped": 0, "removed": 0}}
+    props = {f["properties"]["name"]: f["properties"] for f in read(tmp_path / "tiles.geojson")["features"]}
+    assert props["50G_NORTH3"]["skp"]["verdict"] == "stale"
+    assert props["50G_NORTH3"]["skp"]["changes_since"] == {"added": 4, "reshaped": 0, "removed": 0}
+    assert props["52K"]["skp"]["verdict"] == "current" and props["52K"]["skp"]["changes_since"] is None
+    t = read(tmp_path / "tiles/50G_NORTH3.json")
+    assert t["skp"]["verdict"]["status"] == "stale" and t["skp"]["verdict"]["since"]["src_relabel"] == 9
+    assert len(t["pairs"]) == 8 and t["pairs"][0]["old"] == "2016" and t["pairs"][6]["added"] == 4
+    assert "massing_releases" in read(tmp_path / "status.json")["sources"]
+
+
+def test_no_pairs_yet_exports_unknown(conn, tmp_path):
+    export(conn, tmp_path, NOW)
+    s = read(tmp_path / "summary.json")
+    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "stale": 0, "unknown": 1}
+    assert s["pairs"] == [] and s["latest_release"] == "2025"
+    assert read(tmp_path / "tiles/50G_NORTH3.json")["pairs"] == []
