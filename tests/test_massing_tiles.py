@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 import zipfile
@@ -9,7 +10,7 @@ import pyogrio.raw
 import shapely
 from shapely.geometry import box
 
-from tilewatch import db
+from tilewatch import db, massing_tiles
 from tilewatch.compare import load_release
 from tilewatch.massing_tiles import build_massing, features
 
@@ -53,8 +54,8 @@ def test_missing_height_is_null(tmp_path):
 
 
 class Fake:
-    def __init__(self, fail=None):
-        self.calls, self.argv, self.fail = 0, None, fail
+    def __init__(self, fail=None, content=None):
+        self.calls, self.argv, self.fail, self.content = 0, None, fail, content
 
     def __call__(self, cmd, **kw):
         self.calls += 1
@@ -65,7 +66,7 @@ class Fake:
         assert Path(cmd[-1]).parent.parent != Path(out).parent  # the work folder is not inside the public data dir
         assert not list(Path(out).parent.glob("massing-*"))  # no work folder in the public data dir mid-build
         with open(out, "wb") as fh:
-            fh.write(f"pmtiles{self.calls}".encode())
+            fh.write(self.content or f"pmtiles{self.calls}".encode())
 
 
 def _setup(tmp_path, sha="a", zipped=True):
@@ -114,6 +115,66 @@ def test_failure_keeps_the_last_good_file(tmp_path):
     assert (out / "massing.pmtiles").read_bytes() == first
     assert json.loads((out / "massing.json").read_text())["sha256"] == "a"
     assert not list(out.glob("*.tmp*"))
+
+
+def test_sidecar_write_failure_keeps_the_previous_pair(tmp_path, monkeypatch):
+    conn, raw, out = _setup(tmp_path)
+    build_massing(conn, raw, out, NOW, run_fn=Fake())
+    first = (out / "massing.pmtiles").read_bytes()
+    conn.execute("UPDATE releases SET file_sha256='b'")
+
+    def full_disk(path, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(massing_tiles, "_stage_json", full_disk)
+    r = build_massing(conn, raw, out, NOW, run_fn=Fake(content=b"new"))
+    assert r.status == "failed"
+    assert (out / "massing.pmtiles").read_bytes() == first
+    assert json.loads((out / "massing.json").read_text())["sha256"] == "a"
+    assert not (out / massing_tiles.PREV).exists()
+
+
+def test_sidecar_rename_failure_restores_the_previous_tiles(tmp_path, monkeypatch):
+    conn, raw, out = _setup(tmp_path)
+    build_massing(conn, raw, out, NOW, run_fn=Fake())
+    first = (out / "massing.pmtiles").read_bytes()
+    conn.execute("UPDATE releases SET file_sha256='b'")
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "massing.json":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(massing_tiles.os, "replace", replace)
+    r = build_massing(conn, raw, out, NOW, run_fn=Fake(content=b"new"))
+    assert r.status == "failed"
+    assert (out / "massing.pmtiles").read_bytes() == first
+    assert json.loads((out / "massing.json").read_text())["sha256"] == "a"
+    assert not (out / massing_tiles.PREV).exists() and not list(out.glob("*.tmp*"))
+
+
+def test_first_build_sidecar_failure_leaves_no_tiles(tmp_path, monkeypatch):
+    conn, raw, out = _setup(tmp_path)
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "massing.json":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(massing_tiles.os, "replace", replace)
+    assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "failed"
+    assert not (out / "massing.pmtiles").exists() and not (out / "massing.json").exists()
+
+
+def test_tiles_left_under_prev_by_a_killed_run_are_put_back(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    build_massing(conn, raw, out, NOW, run_fn=Fake())
+    first = (out / "massing.pmtiles").read_bytes()
+    os.replace(out / "massing.pmtiles", out / massing_tiles.PREV)  # killed between the two renames
+    assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "unchanged"
+    assert (out / "massing.pmtiles").read_bytes() == first and not (out / massing_tiles.PREV).exists()
 
 
 def test_tippecanoe_missing_is_failed_not_raised(tmp_path):

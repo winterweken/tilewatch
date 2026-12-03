@@ -22,6 +22,7 @@ from tilewatch.compare import R_EARTH, Release, load_release
 from tilewatch.events import iso
 
 STDERR_MAX = 500
+PREV = "massing.prev.pmtiles"
 
 
 @dataclass
@@ -50,10 +51,30 @@ def features(release: Release) -> Iterator[dict]:
                "properties": {"avg_height": _height(avg), "max_height": _height(mx), "height_src": str(src)}}
 
 
-def _write_json(path: Path, data) -> None:
+def _stage_json(path: Path, data) -> Path:
+    """Write data next to path under a temp name; the caller renames it into place."""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")))
-    os.replace(tmp, path)
+    return tmp
+
+
+def _commit(tmp_pmtiles: Path, pmtiles: Path, tmp_sidecar: Path, sidecar: Path) -> None:
+    """Put the new tiles and sidecar in place as a pair. If either rename fails, the previous pair is put back,
+    so the site never ships new geometry with old metadata (or tiles with no sidecar)."""
+    prev = pmtiles.with_name(PREV)
+    had_prev = pmtiles.exists()
+    if had_prev:
+        os.replace(pmtiles, prev)
+    try:
+        os.replace(tmp_pmtiles, pmtiles)
+        os.replace(tmp_sidecar, sidecar)
+    except BaseException:
+        if had_prev:
+            os.replace(prev, pmtiles)
+        else:
+            pmtiles.unlink(missing_ok=True)
+        raise
+    prev.unlink(missing_ok=True)
 
 
 def _recorded_sha(sidecar: Path) -> str | None:
@@ -82,6 +103,13 @@ def _clear_leftovers(out_dir: Path) -> None:
             shutil.rmtree(p, ignore_errors=True)
     for name in ("massing.tmp.pmtiles", "massing.pmtiles.tmp"):
         (out_dir / name).unlink(missing_ok=True)
+    # A run killed mid-commit leaves the previous tiles under PREV: put them back if nothing replaced them.
+    prev, pmtiles = out_dir / PREV, out_dir / "massing.pmtiles"
+    if prev.exists():
+        if pmtiles.exists():
+            prev.unlink()
+        else:
+            os.replace(prev, pmtiles)
 
 
 def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subprocess.run) -> MassingResult:
@@ -110,8 +138,8 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
             cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), "-l", "massing", "-Z13", "-z16",
                    "--drop-smallest-as-needed", "-P", "--force", "-q", str(lines)]
             run_fn(cmd, check=True, capture_output=True)
-            os.replace(tmp_pmtiles, pmtiles)
-            _write_json(sidecar, {"year": year, "sha256": sha, "buildings": n, "built_at": iso(now)})
+            tmp_sidecar = _stage_json(sidecar, {"year": year, "sha256": sha, "buildings": n, "built_at": iso(now)})
+            _commit(tmp_pmtiles, pmtiles, tmp_sidecar, sidecar)
         finally:
             shutil.rmtree(work, ignore_errors=True)
             (out_dir / "massing.tmp.pmtiles").unlink(missing_ok=True)
