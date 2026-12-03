@@ -54,3 +54,9 @@ PERMIT_WORK_FILTER = ["New Building", "Addition(s)", "Addition(s) ", "Addition"]
 PERMITS_PAGE = 32000
 MIN_ACTIVE_PERMIT_ROWS = 5000
 MIN_CLEARED_PERMIT_ROWS = 10000
+
+# The City's address points (One Address Repository), to place permits; refreshed like the lot file.
+ADDRESS_PACKAGE = "address-points-municipal-toronto-one-address-repository"
+ADDRESS_RESOURCE_NAME = "Address Points - 4326.gpkg"
+ADDRESS_REFRESH_DAYS = 30
+ADDRESS_KEEP = 2
