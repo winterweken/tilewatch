@@ -5,9 +5,13 @@
 2. Else the largest storey count x 3.2 m; counts over 120 are ignored.
 3. Else 3.2 m, not stated.
 """
+import math
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from tilewatch.sources.permits import Permit
 
 STOREY_M = 3.2
 MAX_STOREYS = 120
@@ -68,3 +72,35 @@ def parse(text: str | None) -> Height:
     if storeys is not None:
         return Height(round(storeys * STOREY_M, 1), "storeys", storeys)
     return DEFAULT
+
+
+def floor_area_height(area_m2: float, ground_m2: float) -> tuple[float, int] | None:
+    """Permits design, Block height rule 2: floor area over the block's footprint, rounded up to whole storeys."""
+    if area_m2 <= 0 or ground_m2 <= 0:
+        return None
+    storeys = math.ceil(area_m2 / ground_m2)
+    if storeys > MAX_STOREYS:
+        return None
+    return round(storeys * STOREY_M, 1), storeys
+
+
+NEW_BUILDING = "New Building"
+
+
+def permit_height(permits: "list[Permit]", ground_m2: float) -> tuple[float, str, str] | None:
+    """(metres, label, permit number): a stated height or storeys from the newest permit giving one; else the largest
+    new-building permit's floor area (one permit's, never a sum; never an addition's); else None."""
+    for p in sorted(permits, key=lambda p: (p.issued is not None, p.issued, p.number), reverse=True):
+        h = parse(p.height_text)
+        if h.kind == "stated":
+            return h.metres, f"stated: {h.metres:g} m", p.number
+        if h.kind == "storeys":
+            return h.metres, f"from {h.storeys} storeys × {STOREY_M:g} m", p.number
+    new = [p for p in permits if p.work == NEW_BUILDING and p.floor_area > 0]
+    if not new:
+        return None
+    big = max(new, key=lambda p: (p.floor_area, p.number))
+    got = floor_area_height(big.floor_area, ground_m2)
+    if got is None:
+        return None
+    return got[0], f"from {big.floor_area:,.0f} m² floor area over the block", big.number
