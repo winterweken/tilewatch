@@ -59,6 +59,22 @@ and a failed build keeps the last good files.
 
 After deploying this change, re-run `deploy.sh` so Caddy picks up the `/data/developments.pmtiles` handler.
 
+## Building permits
+
+After the applications, each nightly run reads the City's building permits: two API calls, one for active permits
+and one for cleared permits, each asking only for new buildings and additions. A failed call leaves the permits as
+they were. Once a month the run also lists every work type the City uses, so a renamed one shows up on the methods
+page.
+
+Permits are placed on the map with the City's address points, checked once a month like the lot file. The file is
+about 208 MB, kept under `/var/lib/tilewatch/raw/address_points` (the newest two are kept, about 420 MB together),
+and the first run after this deploy downloads it. That first run also reads it once into a small cache next to it,
+which later runs read instead. Until the file is there, the permits are left off the map and counted as not placed;
+the applications still build.
+
+This deploy raises `TILE_VERSION` in `developments/build.py` to 3, so the first run rebuilds `developments.pmtiles`
+even if no site changed. Nothing changes in Caddy.
+
 ## Updates
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.
