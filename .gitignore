@@ -12,3 +12,12 @@ web/.astro/
 web/public/data/
 web/public/basemap.pmtiles
 .superpowers/
+
+# Local only
+.DS_Store
+node_modules/
+.claude/
+docs/superpowers/
+.env
+.env.*
+*.log
