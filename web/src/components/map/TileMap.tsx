@@ -137,6 +137,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const massingOnRef = useRef(true);
   massingOnRef.current = massingOn;
   const [tilted, setTilted] = useState(false);
+  // Phones only: the legend starts folded behind a button so the map is visible. Wider screens ignore this.
+  const [legendOpen, setLegendOpen] = useState(false);
   const [dev, setDev] = useState<DevInfo | null>(null);
   const devRef = useRef<DevInfo | null>(null);
   const [devOn, setDevOn] = useState(true);
@@ -267,9 +269,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     window.history.replaceState(null, '', url);
     const map = mapRef.current;
     if (map?.getLayer('tile-selected')) map.setFilter('tile-selected', ['==', ['get', 'name'], name ?? '']);
-    if (name && fly && map && tilesRef.current) {
+    // On a phone the tile panel is a bottom sheet over the lower 62% of the map (see tilewatch.css), so the tile is
+    // framed in the strip between the nav and the sheet, and a tapped tile is panned up into that strip too.
+    const phone = window.matchMedia('(max-width: 767px)').matches;
+    if (name && (fly || phone) && map && tilesRef.current) {
       const f = tilesRef.current.features.find((x) => x.properties?.name === name);
-      if (f) map.fitBounds(boundsOf(f.geometry), { padding: 80, maxZoom: 15, duration: 600 });
+      if (f) {
+        const h = map.getContainer().clientHeight;
+        const padding = phone ? { top: 88, bottom: Math.round(h * 0.62) + 16, left: 24, right: 24 } : 80;
+        if (fly) map.fitBounds(boundsOf(f.geometry), { padding, maxZoom: 15, duration: 600 });
+        else map.easeTo({ center: LngLatBounds.convert(boundsOf(f.geometry)).getCenter(), padding, duration: 400 });
+      }
     }
   }, []);
 
@@ -465,7 +475,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           </div>
         )}
       </section>
-      <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend">
+      <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend" data-open={legendOpen}>
+        <button type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night tw-toggle tw-legend-toggle"
+          aria-expanded={legendOpen} aria-controls="tw-legend-body" onClick={() => setLegendOpen((v) => !v)}>
+          {legendOpen ? 'Hide legend' : 'Legend'}
+        </button>
+        <div id="tw-legend-body" className="tw-legend-body">
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
           {(['verdict', 'edition'] as Mode[]).map((m) => (
             <button key={m} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={mode === m}
@@ -510,6 +525,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
             </ul>
           </>
         )}
+        </div>
       </section>
       {selected && <TilePanel name={selected} detail={detail} onClose={() => select(null)} />}
     </div>

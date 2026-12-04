@@ -128,17 +128,44 @@
   @media (max-width: 1099px) {
     .tw-pane--panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 62dvh; border-radius: var(--radius-glass) var(--radius-glass) 0 0; }
   }
+  /* The legend's fold button only exists on phones; everywhere wider the legend is always open. */
+  .tw-legend-toggle { display: none; }
   @media (max-width: 767px) {
-    /* The nav wraps to three rows on a phone (about 172px), so the summary sits below it and drops its prose. */
-    .tw-pane--head { top: 184px; padding: var(--space-4); }
+    /* The nav is one row on a phone (see the 640px block below), so the summary sits just under it, drops its prose,
+       and keeps its view toggles on one row that scrolls sideways. */
+    .tw-pane--head { top: 80px; left: 12px; width: calc(100% - 24px); padding: var(--space-4); }
     .tw-pane--head .tw-pane__kicker, .tw-pane--head .tw-pane__text { display: none; }
-    .tw-pane--head .tw-pane__counts { display: block; }
-    .tw-pane--legend { padding: var(--space-4); }
+    .tw-pane--head .tw-pane__counts { display: block; margin-top: var(--space-2); font-size: 0.75rem; }
+    .tw-pane--head .tw-search { margin-top: var(--space-3); }
+    .tw-seg--view { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: var(--space-3) calc(-1 * var(--space-4)) 0; padding-inline: var(--space-4); }
+    .tw-seg--view::-webkit-scrollbar { display: none; }
+    .tw-pane__title { font-size: 1.25rem; }
+
+    /* The legend folds to a single button at the bottom left; opened, it grows upward and scrolls. */
+    .tw-pane--legend { left: 12px; bottom: 44px; width: auto; max-width: calc(100% - 24px - 56px); padding: var(--space-2);
+      max-height: max(96px, calc(100% - var(--tw-head-bottom, 300px) - 44px - 12px)); }
+    .tw-pane--legend[data-open="true"] { width: min(320px, calc(100% - 24px - 56px)); padding: var(--space-4); }
+    .tw-pane--legend[data-open="false"] .tw-legend-body { display: none; }
+    .tw-legend-toggle { display: inline-flex; }
+    .tw-pane--legend[data-open="true"] .tw-legend-toggle { margin-bottom: var(--space-3); }
     .tw-pane--legend .tw-pane__kicker { display: none; }
-    .tw-legend:not(.tw-legend--heights) { grid-template-columns: 1fr 1fr; column-gap: var(--space-4); }
-    .tw-pane__title { font-size: 1.375rem; }
-    .tw-pane--legend { bottom: 16px; max-height: max(96px, calc(100% - var(--tw-head-bottom, 444px) - 16px - 16px)); }
-    .tw-pane--panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 62dvh; border-radius: var(--radius-glass) var(--radius-glass) 0 0; }
+    .tw-pane--legend .tw-legend__heading { display: block; }
+    .tw-legend:not(.tw-legend--heights) { grid-template-columns: 1fr; }
+
+    /* The tile panel is a bottom sheet; while it is up the legend steps aside. */
+    .tw-pane--panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 62dvh; padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+      border-radius: var(--radius-glass) var(--radius-glass) 0 0; }
+    .tw-map:has(.tw-pane--panel) :is(.tw-pane--legend, .tw-pane--head, .maplibregl-ctrl-bottom-right) { display: none; }
+  }
+  /* Phones: one-row nav. The slab mark still goes home to notdedyet, so its wordmark and the ↗ pill go. */
+  @media (max-width: 640px) {
+    .ndy-nav { flex-wrap: nowrap; padding: 6px 6px 6px 12px; border-radius: var(--radius-pill); }
+    .ndy-nav__links { width: auto; flex-wrap: nowrap; }
+    .ndy-nav .ndy-pill { padding: 0 10px; font-size: 0.875rem; }
+    .tw-brand__home, .tw-lockup__sep, .tw-nav__ext { display: none; }
+    .tw-brand { flex: none; }
+    .tw-brand__link { gap: var(--space-2); }
+    .tw-full__nav { inset: 8px 8px auto 8px; }
   }
   @media (prefers-reduced-transparency: reduce) {
     .tw-pane { background: var(--night); backdrop-filter: none; -webkit-backdrop-filter: none; }
