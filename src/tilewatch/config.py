@@ -1,4 +1,4 @@
-"""Fixed addresses and settings. Values come from the design (docs/superpowers/specs)."""
+"""Fixed addresses and settings. The methods page explains the rules behind them."""
 from dataclasses import dataclass
 from pathlib import Path
 
