@@ -48,4 +48,4 @@ Running it on a server of your own is in [`deploy/README.md`](deploy/README.md).
 
 Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/): the 3D Massing tiles and releases, development applications, building permits, property boundaries and address points. Basemap © OpenStreetMap contributors, via Protomaps.
 
-The design tokens and components in `web/` come from [notdedyet](https://notdedyet.com); `web/COPIED_FROM_NDY.md` lists them.
+The design tokens and components come from [notdedyet] (https://notdedyet.com);
