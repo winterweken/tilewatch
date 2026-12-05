@@ -61,6 +61,14 @@ const DEV_LAYERS = ['dev-dots', 'dev-blocks', 'dev-outline'] as const;
     street names stay readable over the colours and the buildings. */
 const ROAD_LABELS = 'roads_labels_major';
 const GLYPHS = 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf';
+const PHONE = '(max-width: 767px)';
+
+/** easeTo keeps its padding after the animation, so the phone's strip above the sheet would stay the camera centre
+    for later zooms and tilts. Ease it back to none once the sheet is gone or the screen is no longer a phone's. */
+function clearPadding(map: MlMap) {
+  const p = map.getPadding();
+  if (p.top || p.bottom || p.left || p.right) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 300 });
+}
 
 function el(tag: string, text: string, className?: string): HTMLElement {
   const e = document.createElement(tag);
@@ -275,7 +283,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     if (map?.getLayer('tile-selected')) map.setFilter('tile-selected', ['==', ['get', 'name'], name ?? '']);
     // On a phone the tile panel is a bottom sheet over the lower 62% of the map (see tilewatch.css), so the tile is
     // framed in the strip between the nav and the sheet, and a tapped tile is panned up into that strip too.
-    const phone = window.matchMedia('(max-width: 767px)').matches;
+    const phone = window.matchMedia(PHONE).matches;
+    if (!name && map) clearPadding(map);
     if (name && (fly || phone) && map && tilesRef.current) {
       const f = tilesRef.current.features.find((x) => x.properties?.name === name);
       if (f) {
@@ -285,6 +294,13 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         else map.easeTo({ center: LngLatBounds.convert(boundsOf(f.geometry)).getCenter(), padding, duration: 400 });
       }
     }
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const left = () => { if (!mq.matches && mapRef.current) clearPadding(mapRef.current); };
+    mq.addEventListener('change', left);
+    return () => mq.removeEventListener('change', left);
   }, []);
 
   useEffect(() => {
