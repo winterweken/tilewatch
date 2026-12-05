@@ -19,6 +19,7 @@ import {
   atParam, BADGE_MIN, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
   type DevInfo,
 } from './developments';
+import { dwellingColourExpr, dwellingKey, dwellingLines, dwellingsAvailable, type DwellingInfo } from './dwellings';
 import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
 
@@ -75,6 +76,11 @@ function el(tag: string, text: string, className?: string): HTMLElement {
   e.textContent = text;
   if (className) e.className = className;
   return e;
+}
+
+/** With dwelling values on, the tile colours step aside (the tiles stay outlined) so the two scales never mix. */
+function setTileFill(map: MlMap, dwellOn: boolean, massingOn: boolean) {
+  if (map.getLayer('tile-fill')) map.setPaintProperty('tile-fill', 'fill-opacity', dwellOn ? 0 : tileFillOpacity(massingOn));
 }
 
 /** The site popup, built from text nodes only: nothing from the data is ever parsed as HTML. */
@@ -160,6 +166,11 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const cofaOnRef = useRef(false);
   cofaOnRef.current = cofaOn;
   const badgesRef = useRef<Marker[] | null>(null);
+  const [dwell, setDwell] = useState<DwellingInfo | null>(null);
+  const dwellRef = useRef<DwellingInfo | null>(null);
+  const [dwellOn, setDwellOn] = useState(false);
+  const dwellOnRef = useRef(false);
+  dwellOnRef.current = dwellOn;
 
   // "Changes coming" and "built since release" counts on tiles: DOM markers rather than map text
   // layers. A built badge sits just below the coming badge on the same tile.
@@ -201,7 +212,36 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
     // Tile colours sit under the buildings: halve them from z14 up while the buildings are shown.
-    map.setPaintProperty('tile-fill', 'fill-opacity', tileFillOpacity(on));
+    setTileFill(map, dwellOnRef.current, on);
+  }, []);
+
+  // Added on first use only: the layer starts off, and most visits never turn it on.
+  const syncDwell = useCallback((map: MlMap) => {
+    if (!dwellRef.current || !map.getLayer('tile-fill')) return;
+    if (dwellOnRef.current && !map.getSource('dwellings')) {
+      map.addSource('dwellings', { type: 'vector', url: `pmtiles://${new URL('/data/dwellings.pmtiles', window.location.href).href}`,
+        attribution: 'Statistics Canada, Census 2021, OGL – Canada' });
+      map.addLayer({ id: 'dwell-fill', type: 'fill', source: 'dwellings', 'source-layer': 'dwellings',
+        paint: { 'fill-color': dwellingColourExpr(),
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 15, 0.55] } }, 'tile-fill');
+      map.addLayer({ id: 'dwell-line', type: 'line', source: 'dwellings', 'source-layer': 'dwellings', minzoom: 13,
+        paint: { 'line-color': readTokens().night, 'line-width': 0.5, 'line-opacity': 0.6 } }, 'tile-fill');
+    }
+    if (map.getLayer('dwell-fill')) {
+      for (const id of ['dwell-fill', 'dwell-line']) map.setLayoutProperty(id, 'visibility', dwellOnRef.current ? 'visible' : 'none');
+    }
+    setTileFill(map, dwellOnRef.current, massingOnRef.current);
+  }, []);
+
+  useEffect(() => {
+    fetch('/data/dwellings.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: unknown) => {
+        if (!dwellingsAvailable(d)) return;
+        dwellRef.current = d;
+        setDwell(d);
+      })
+      .catch(() => {});
   }, []);
 
   // Same race as the massing: the sidecar fetch or style.load, whichever is last, adds the layers once.
@@ -371,6 +411,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
       syncMassing(map);
       syncDev(map);
+      syncDwell(map);
       const at = atParam(window.location.search);
       if (at) map.jumpTo({ center: [at.lon, at.lat], zoom: at.zoom });
       if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, !at);
@@ -406,6 +447,22 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           return;
         }
       }
+      if (dwellOnRef.current && map.getLayer('dwell-fill')) {
+        const area = map.queryRenderedFeatures(e.point, { layers: ['dwell-fill'] })[0];
+        if (area) {
+          const content = el('div', '');
+          for (const line of dwellingLines(area.properties ?? {})) {
+            const p = el('p', line);
+            p.style.margin = '0';
+            content.appendChild(p);
+          }
+          const popup = new Popup({ closeButton: true, maxWidth: '280px', className: 'tw-building-popup' })
+            .setLngLat(e.lngLat).setDOMContent(content).addTo(map);
+          popup.on('close', () => { if (popupRef.current === popup) popupRef.current = null; });
+          popupRef.current = popup;
+          return;
+        }
+      }
       if (!map.getLayer('tile-fill')) return;
       const name = map.queryRenderedFeatures(e.point, { layers: ['tile-fill'] })[0]?.properties?.name;
       if (name) select(String(name));
@@ -413,7 +470,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     // Button state only; the easeTo effect skips when the pitch already matches, so a manual tilt stays put.
     map.on('zoomend', () => syncBadges(map));
     map.on('pitchend', () => setTilted(map.getPitch() > 0));
-    for (const id of ['tile-fill', 'massing', 'dev-blocks', 'dev-dots']) {
+    for (const id of ['tile-fill', 'massing', 'dev-blocks', 'dev-dots', 'dwell-fill']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
@@ -421,7 +478,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       popupRef.current?.remove(); popupRef.current = null; badgesRef.current = null;
       resize.disconnect(); map.remove(); mapRef.current = null;
     };
-  }, [basemapUrl, editions, latest, select, syncMassing, syncDev, syncBadges]);
+  }, [basemapUrl, editions, latest, select, syncMassing, syncDev, syncDwell, syncBadges]);
 
   useEffect(() => {
     if (mapRef.current) syncDev(mapRef.current);
@@ -433,6 +490,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     if (mapRef.current) syncMassing(mapRef.current);
     if (!massingOn) { popupRef.current?.remove(); popupRef.current = null; }
   }, [massingOn, syncMassing]);
+
+  useEffect(() => {
+    if (mapRef.current) syncDwell(mapRef.current);
+    popupRef.current?.remove();
+    popupRef.current = null;
+  }, [dwellOn, syncDwell]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -487,8 +550,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           <button type="submit" className="ndy-btn ndy-btn--primary">Go</button>
         </form>
         {searchError && <p className="tw-pane__error" role="alert">{searchError}</p>}
-        {(massing || dev) && (
-          <div className="tw-seg tw-seg--view" role="group" aria-label="Buildings">
+        {(massing || dev || dwell) && (
+          <div className="tw-seg tw-seg--view" role="group" aria-label="Layers">
             {massing && (
               <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={massingOn}
                 onClick={() => setMassingOn((v) => !v)}>Massing</button>
@@ -501,6 +564,10 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={cofaOn}
                 onClick={() => setCofaOn((v) => !v)}>Minor variances</button>
             )}
+            {dwell && (
+              <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={dwellOn}
+                onClick={() => setDwellOn((v) => !v)}>Dwelling values</button>
+            )}
             <button type="button" className="ndy-tag ndy-tag--on-night tw-toggle" aria-pressed={tilted}
               onClick={() => setTilted((v) => !v)}>3D</button>
           </div>
@@ -512,6 +579,19 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           {legendOpen ? 'Hide legend' : 'Legend'}
         </button>
         <div id="tw-legend-body" className="tw-legend-body">
+        {dwell && dwellOn ? (
+          <>
+            <p className="tw-pane__kicker">Average dwelling value, 2021</p>
+            <ul className="tw-legend">
+              {dwellingKey().map((i) => (
+                <li key={i.key}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
+                  <span>{i.label}</span></li>
+              ))}
+            </ul>
+            <p className="tw-legend__unit">Owners’ estimate of home and land, by census area. Not an assessment.</p>
+          </>
+        ) : (
+        <>
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
           {(['verdict', 'edition'] as Mode[]).map((m) => (
             <button key={m} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={mode === m}
@@ -533,6 +613,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
           ))}
         </ul>
+        </>
+        )}
         {massing && massingOn && (
           <>
             <p className="tw-pane__kicker tw-legend__heading">Building height</p>

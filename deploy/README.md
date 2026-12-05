@@ -75,6 +75,17 @@ the applications still build.
 This deploy raises `TILE_VERSION` in `developments/build.py` to 3, so the first run rebuilds `developments.pmtiles`
 even if no site changed. Nothing changes in Caddy.
 
+## Dwelling values
+
+The dwelling values layer is Statistics Canada's 2021 Census average value of dwellings, by dissemination area. The
+area boundaries ship in the repo. The first nightly run after this deploy gets the values from StatCan's census API,
+one request of about 8 MB that takes up to a minute. From those it builds `dwellings.pmtiles` (about 1.4 MB) and
+`dwellings.json` in the site's data folder. Later runs leave both alone and print `dwellings unchanged`. A failed fetch
+prints `dwellings failed`, the toggle stays off the map, and the next run tries again.
+
+`deploy.sh` installs the Caddyfile, so Caddy picks up the `/data/dwellings.pmtiles` handler. To see the layer before
+04:00, run `sudo systemctl start tilewatch.service`.
+
 ## Updates
 
 `sudo bash /opt/tilewatch/deploy/deploy.sh`. The next timer run (or `systemctl start tilewatch.service`) rebuilds.

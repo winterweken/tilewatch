@@ -15,6 +15,7 @@ def offline_developments(monkeypatch):
     from tilewatch.developments.build import DevResult
     from tilewatch.developments.permit_store import PermitRunResult
     from tilewatch.developments.store import AppRunResult
+    from tilewatch.dwellings import DwellingsResult
     from tilewatch.sources.lots import LotsResult
 
     monkeypatch.setattr(cli, "run_applications", lambda *a, **kw: AppRunResult(False, 0, 0, False))
@@ -23,6 +24,7 @@ def offline_developments(monkeypatch):
     monkeypatch.setattr(cli, "refresh_address_points", lambda *a, **kw: LotsResult("failed", "offline"))
     monkeypatch.setattr(cli, "refresh_lots", lambda *a, **kw: LotsResult("failed", "offline"))
     monkeypatch.setattr(cli, "build_developments", lambda *a, **kw: DevResult("no_lots"))
+    monkeypatch.setattr(cli, "build_dwellings", lambda *a, **kw: DwellingsResult("unchanged", 3743, 3560))
 
 
 def test_lock_refuses_second_run(tmp_path, capsys):
@@ -173,3 +175,13 @@ def test_cli_run_order(tmp_path, monkeypatch, capsys):
     assert "developments FAILED: crashed" in res.out
     assert "tilewatch: developments: RuntimeError: unexpected" in res.err
     assert (tmp_path / "out" / "summary.json").exists()
+
+
+def test_cli_run_reports_the_dwelling_layer(tmp_path, monkeypatch, capsys):
+    def down(*a, **kw):
+        raise SourceUnavailable("offline")
+
+    monkeypatch.setattr(cli, "fetch_index", down)
+    monkeypatch.setattr(cli, "fetch_releases", down)
+    assert cli.main(["run", "--home", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    assert "dwellings unchanged: 3560 of 3743 areas" in capsys.readouterr().out
