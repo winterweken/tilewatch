@@ -10,6 +10,7 @@ from tilewatch.config import Paths
 from tilewatch.developments.build import build_developments
 from tilewatch.developments.permit_store import run_permits, watch_labels
 from tilewatch.developments.store import run_applications
+from tilewatch.dwellings import build_dwellings, fetch_values
 from tilewatch.export import export
 from tilewatch.massing_tiles import build_massing
 from tilewatch.observe import backfill, run_observe
@@ -90,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
                       lambda: build_developments(conn, current_lots_path(conn), current_address_path(conn), paths.home,
                                                  args.out, now),
                       lambda r: f"developments {r.status}: {r.sites} sites")
+                _step("dwellings",
+                      lambda: build_dwellings(args.out, paths.raw, now, fetch_fn=lambda: fetch_values(client)),
+                      lambda r: f"dwellings {r.status}: {r.with_value} of {r.areas} areas")
             elif args.command == "backfill":
                 n = backfill(conn, client, now, head_many_fn=head_many)
                 print(f"backfill: {n} files checked")
