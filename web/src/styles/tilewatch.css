@@ -21,6 +21,8 @@
   .tw-day__label { margin: 0 0 var(--space-3); font-family: var(--font-mono); font-weight: 400; font-size: 0.8125rem; color: var(--fg-3); letter-spacing: .04em; text-transform: uppercase; }
   .tw-events { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .tw-event { display: grid; grid-template-columns: 1fr auto; gap: 4px var(--space-4); padding: 14px 0; border-bottom: 1px solid var(--line); }
+  /* The changelog filter hides rows with [hidden]; display: grid above would otherwise override it. */
+  .tw-event[hidden], .tw-day[hidden] { display: none; }
   .tw-event__title { font-weight: 500; color: var(--ink); }
   .tw-event__note { grid-column: 1; color: var(--fg-2); font-size: 0.9375rem; }
   .tw-event__time { grid-row: 1; grid-column: 2; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--fg-3); }
