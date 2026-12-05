@@ -26,7 +26,7 @@ root-owned files.
    can get its certificate. Check: `dig +short tilewatch.notdedyet.com`.
 2. **Server**: copy `deploy/setup-server.sh` over and run `sudo bash setup-server.sh`. It stops if anything already
    listens on 80/443.
-3. **Code**: `sudo bash deploy.sh <git-url>` (a deploy key if the repo is private). It installs the units and the
+3. **Code**: `sudo bash deploy.sh https://github.com/winterweken/tilewatch.git` (the repo is public, so no deploy key). It installs the units and the
    Caddyfile from the root-owned checkout, and enables the 04:00 timer.
 4. **Basemap**: install the `pmtiles` CLI as the script says, then `sudo /opt/tilewatch/deploy/fetch-basemap.sh`.
 5. **First run, then the history, then a rebuild**:
@@ -87,6 +87,20 @@ published height-change counts.
 
 The first run after the development applications deploy recomputes every pair again (METHOD_VERSION 3) to keep each
 pair's changed footprints, which the applications cross-reference against.
+
+## Moving to the new repo (December 2026)
+
+The repo moved to `github.com/winterweken/tilewatch` with a rewritten history, so an existing checkout cannot
+fast-forward and `deploy.sh` stops at `git pull --ff-only`. Clone afresh; the state under `/var/lib/tilewatch` and
+`/srv/tilewatch` is not in the checkout and is kept:
+
+```bash
+sudo mv /opt/tilewatch /opt/tilewatch.old
+sudo bash /opt/tilewatch.old/deploy/deploy.sh https://github.com/winterweken/tilewatch.git
+sudo systemctl start tilewatch.service && journalctl -u tilewatch -n 20
+```
+
+Once the site shows the new build, `sudo rm -rf /opt/tilewatch.old`. Updates are then `deploy.sh` as above.
 
 ## Later: close SSH to the public
 
