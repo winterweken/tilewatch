@@ -57,6 +57,18 @@ function colourExpr(mode: Mode, format: Format, editions: string[], latest: stri
 }
 
 const DEV_LAYERS = ['dev-dots', 'dev-blocks', 'dev-outline'] as const;
+/** The basemap's major road names. The tile layers go under them (and every other overlay under the tile lines), so
+    street names stay readable over the colours and the buildings. */
+const ROAD_LABELS = 'roads_labels_major';
+const GLYPHS = 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf';
+const PHONE = '(max-width: 767px)';
+
+/** easeTo keeps its padding after the animation, so the phone's strip above the sheet would stay the camera centre
+    for later zooms and tilts. Ease it back to none once the sheet is gone or the screen is no longer a phone's. */
+function clearPadding(map: MlMap) {
+  const p = map.getPadding();
+  if (p.top || p.bottom || p.left || p.right) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 300 });
+}
 
 function el(tag: string, text: string, className?: string): HTMLElement {
   const e = document.createElement(tag);
@@ -137,6 +149,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const massingOnRef = useRef(true);
   massingOnRef.current = massingOn;
   const [tilted, setTilted] = useState(false);
+  // Phones only: the legend starts folded behind a button so the map is visible. Wider screens ignore this.
+  const [legendOpen, setLegendOpen] = useState(false);
   const [dev, setDev] = useState<DevInfo | null>(null);
   const devRef = useRef<DevInfo | null>(null);
   const [devOn, setDevOn] = useState(true);
@@ -147,7 +161,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   cofaOnRef.current = cofaOn;
   const badgesRef = useRef<Marker[] | null>(null);
 
-  // "Changes coming" and "built since release" counts on tiles: DOM markers, since the map style has no glyphs for text
+  // "Changes coming" and "built since release" counts on tiles: DOM markers rather than map text
   // layers. A built badge sits just below the coming badge on the same tile.
   const syncBadges = useCallback((map: MlMap) => {
     if (!devRef.current || !tilesRef.current) return;
@@ -267,10 +281,26 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     window.history.replaceState(null, '', url);
     const map = mapRef.current;
     if (map?.getLayer('tile-selected')) map.setFilter('tile-selected', ['==', ['get', 'name'], name ?? '']);
-    if (name && fly && map && tilesRef.current) {
+    // On a phone the tile panel is a bottom sheet over the lower 62% of the map (see tilewatch.css), so the tile is
+    // framed in the strip between the nav and the sheet, and a tapped tile is panned up into that strip too.
+    const phone = window.matchMedia(PHONE).matches;
+    if (!name && map) clearPadding(map);
+    if (name && (fly || phone) && map && tilesRef.current) {
       const f = tilesRef.current.features.find((x) => x.properties?.name === name);
-      if (f) map.fitBounds(boundsOf(f.geometry), { padding: 80, maxZoom: 15, duration: 600 });
+      if (f) {
+        const h = map.getContainer().clientHeight;
+        const padding = phone ? { top: 88, bottom: Math.round(h * 0.62) + 16, left: 24, right: 24 } : 80;
+        if (fly) map.fitBounds(boundsOf(f.geometry), { padding, maxZoom: 15, duration: 600 });
+        else map.easeTo({ center: LngLatBounds.convert(boundsOf(f.geometry)).getCenter(), padding, duration: 400 });
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const left = () => { if (!mq.matches && mapRef.current) clearPadding(mapRef.current); };
+    mq.addEventListener('change', left);
+    return () => mq.removeEventListener('change', left);
   }, []);
 
   useEffect(() => {
@@ -292,8 +322,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       protocolAdded = true;
     }
     const tokens = readTokens();
+    // The only basemap text is major road names (highways and major roads); other labels and road shields stay off.
     const base = basemapUrl
-      ? layers('basemap', namedFlavor('black'), { lang: 'en' }).filter((l) => l.type !== 'symbol')
+      ? layers('basemap', namedFlavor('black'), { lang: 'en' })
+        .filter((l) => l.type !== 'symbol' || l.id === ROAD_LABELS)
+        // The flavour's grey-on-black names vanish over the tile colours: light text, a night halo.
+        .map((l) => (l.id === ROAD_LABELS
+          ? { ...l,
+              // Protomaps' major roads include tertiary collectors (Dewey Drive); names only for arterials and highways.
+              filter: ['all', ['in', ['get', 'kind'], ['literal', ['highway', 'major_road']]], ['!=', ['get', 'kind_detail'], 'tertiary']],
+              paint: { 'text-color': tokens['on-night'], 'text-halo-color': tokens.night, 'text-halo-width': 1.5 } } as typeof l
+          : l))
       : [];
     const map = new MlMap({
       container: box.current,
@@ -302,6 +341,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       attributionControl: { compact: true },
       style: {
         version: 8,
+        ...(basemapUrl ? { glyphs: GLYPHS } : {}),
         sources: basemapUrl
           ? { basemap: { type: 'vector', url: `pmtiles://${new URL(basemapUrl, window.location.href).href}`,
               attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>' } }
@@ -320,13 +360,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       tilesRef.current = fc;
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
       map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
+      const labels = map.getLayer(ROAD_LABELS) ? ROAD_LABELS : undefined;
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
         paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens),
-          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } });
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } }, labels);
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
-        paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } });
+        paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } }, labels);
       map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
-        paint: { 'line-color': tokens.lime, 'line-width': 2.5 } });
+        paint: { 'line-color': tokens.lime, 'line-width': 2.5 } }, labels);
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
       syncMassing(map);
       syncDev(map);
@@ -465,7 +506,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           </div>
         )}
       </section>
-      <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend">
+      <section className="tw-pane tw-pane--legend ndy-glass-text" aria-label="Legend" data-open={legendOpen}>
+        <button type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night tw-toggle tw-legend-toggle"
+          aria-expanded={legendOpen} aria-controls="tw-legend-body" onClick={() => setLegendOpen((v) => !v)}>
+          {legendOpen ? 'Hide legend' : 'Legend'}
+        </button>
+        <div id="tw-legend-body" className="tw-legend-body">
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
           {(['verdict', 'edition'] as Mode[]).map((m) => (
             <button key={m} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={mode === m}
@@ -510,6 +556,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
             </ul>
           </>
         )}
+        </div>
       </section>
       {selected && <TilePanel name={selected} detail={detail} onClose={() => select(null)} />}
     </div>
