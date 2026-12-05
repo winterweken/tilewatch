@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  LngLatBounds, Map as MlMap, Marker, NavigationControl, Popup, addProtocol, setWorkerUrl,
-  type ExpressionSpecification, type LngLatBoundsLike,
+import type {
+  ExpressionSpecification, LngLatBoundsLike, Map as MlMap, Marker, Popup,
 } from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { Protocol } from 'pmtiles';
-import { layers, namedFlavor } from '@protomaps/basemaps';
 import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
 import { flatten } from './tiles';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
@@ -36,16 +31,30 @@ const TORONTO: LngLatBoundsLike = [[-79.64, 43.58], [-79.11, 43.86]];
 const FORMAT_LABEL: Record<Format, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
 const MODE_LABEL: Record<Mode, string> = { verdict: 'Verdict', edition: 'Edition' };
 
-let protocolAdded = false;
+type MapLib = typeof import('./maplib');
 
-function boundsOf(geometry: GeoJSON.Geometry): LngLatBoundsLike {
-  const b = new LngLatBounds();
+/** [[west, south], [east, north]] of a tile, worked out here so nothing outside the map chunk needs MapLibre. */
+function boundsOf(geometry: GeoJSON.Geometry): [[number, number], [number, number]] {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   const walk = (c: unknown): void => {
-    if (Array.isArray(c) && typeof c[0] === 'number') b.extend(c as [number, number]);
-    else if (Array.isArray(c)) c.forEach(walk);
+    if (Array.isArray(c) && typeof c[0] === 'number') {
+      const [x, y] = c as [number, number];
+      w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+    } else if (Array.isArray(c)) c.forEach(walk);
   };
   walk((geometry as GeoJSON.Polygon).coordinates);
-  return b;
+  return [[w, s], [e, n]];
+}
+
+/** Every credit the first view can show, set once when the map is built. Sources added later carry no attribution of
+    their own, so the attribution box never grows (and shoves the zoom buttons up) while the first view loads. The
+    massing and dwelling credits stay on their sources: those layers only show after the reader zooms in or turns them on. */
+function firstViewCredits(basemap: boolean, dev: boolean): string[] {
+  return [
+    ...(basemap ? ['© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>'] : []),
+    'City of Toronto, OGL – Toronto',
+    ...(dev ? ['City of Toronto development applications and property boundaries, OGL – Toronto'] : []),
+  ];
 }
 
 function colourExpr(mode: Mode, format: Format, editions: string[], latest: string,
@@ -166,6 +175,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const cofaOnRef = useRef(false);
   cofaOnRef.current = cofaOn;
   const badgesRef = useRef<Marker[] | null>(null);
+  const libRef = useRef<MapLib | null>(null);
   const [dwell, setDwell] = useState<DwellingInfo | null>(null);
   const dwellRef = useRef<DwellingInfo | null>(null);
   const [dwellOn, setDwellOn] = useState(false);
@@ -175,8 +185,13 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   // "Changes coming" and "built since release" counts on tiles: DOM markers rather than map text
   // layers. A built badge sits just below the coming badge on the same tile.
   const syncBadges = useCallback((map: MlMap) => {
-    if (!devRef.current || !tilesRef.current) return;
+    const lib = libRef.current;
+    if (!devRef.current || !tilesRef.current || !lib) return;
+    const show = devOnRef.current && map.getZoom() >= BADGE_MIN;
+    // Built the first time they would show: a few hundred DOM markers are main-thread work the first view never needs.
+    if (!badgesRef.current && !show) return;
     if (!badgesRef.current) {
+      const { Marker } = lib;
       const marker = (b: { name: string; count: number; lon: number; lat: number }, built: boolean) => {
         const el = document.createElement('span');
         el.className = built ? 'tw-badge tw-badge--built' : 'tw-badge';
@@ -189,7 +204,6 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       badgesRef.current = [...tileBadges(tilesRef.current, 'coming').map((b) => marker(b, false)),
         ...tileBadges(tilesRef.current, 'built').map((b) => marker(b, true))];
     }
-    const show = devOnRef.current && map.getZoom() >= BADGE_MIN;
     for (const m of badgesRef.current) m.getElement().style.display = show ? '' : 'none';
   }, []);
   const popupRef = useRef<Popup | null>(null);
@@ -251,8 +265,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const tokens = readTokens();
       const colour = statusColourExpr(tokens);
       map.addSource('developments', { type: 'vector',
-        url: `pmtiles://${new URL('/data/developments.pmtiles', window.location.href).href}`,
-        attribution: 'City of Toronto development applications and property boundaries, OGL – Toronto' });
+        url: `pmtiles://${new URL('/data/developments.pmtiles', window.location.href).href}` });
       map.addLayer({ id: 'dev-dots', type: 'circle', source: 'developments', 'source-layer': 'dots', maxzoom: DEV_BLOCK_MIN,
         paint: { 'circle-color': colour, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 12.9, 6],
           'circle-stroke-color': tokens.night, 'circle-stroke-width': 1 } }, 'tile-line');
@@ -270,8 +283,10 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     syncBadges(map);
   }, [syncBadges]);
 
+  // The map waits on this (it is small and fetched alongside the map chunk) to know whether to credit the sites.
+  const devReady = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    fetch('/data/developments.json', { cache: 'no-store' })
+    devReady.current = fetch('/data/developments.json', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: unknown) => {
         if (!devAvailable(d)) return;
@@ -331,7 +346,10 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         const h = map.getContainer().clientHeight;
         const padding = phone ? { top: 88, bottom: Math.round(h * 0.62) + 16, left: 24, right: 24 } : 80;
         if (fly) map.fitBounds(boundsOf(f.geometry), { padding, maxZoom: 15, duration: 600 });
-        else map.easeTo({ center: LngLatBounds.convert(boundsOf(f.geometry)).getCenter(), padding, duration: 400 });
+        else {
+          const [[w, s], [e, n]] = boundsOf(f.geometry);
+          map.easeTo({ center: [(w + e) / 2, (s + n) / 2], padding, duration: 400 });
+        }
       }
     }
   }, []);
@@ -355,12 +373,16 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   }, [selected]);
 
   useEffect(() => {
-    if (!box.current) return;
-    if (!protocolAdded) {
-      setWorkerUrl(workerUrl);
-      addProtocol('pmtiles', new Protocol().tile);
-      protocolAdded = true;
-    }
+    const container = box.current;
+    if (!container) return;
+    let cancelled = false;
+    let teardown = () => {};
+    import('./maplib')
+      .then(async (lib) => { await Promise.all([lib.setup(), devReady.current]); return lib; })
+      .then((lib) => {
+    if (cancelled) return;
+    libRef.current = lib;
+    const { Map: MapCtor, NavigationControl, Popup, layers, namedFlavor } = lib;
     const tokens = readTokens();
     // The only basemap text is major road names (highways and major roads); other labels and road shields stay off.
     const base = basemapUrl
@@ -374,17 +396,16 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
               paint: { 'text-color': tokens['on-night'], 'text-halo-color': tokens.night, 'text-halo-width': 1.5 } } as typeof l
           : l))
       : [];
-    const map = new MlMap({
-      container: box.current,
+    const map = new MapCtor({
+      container,
       bounds: TORONTO,
       maxPitch: 70,
-      attributionControl: { compact: true },
+      attributionControl: { compact: true, customAttribution: firstViewCredits(!!basemapUrl, !!devRef.current) },
       style: {
         version: 8,
         ...(basemapUrl ? { glyphs: GLYPHS } : {}),
         sources: basemapUrl
-          ? { basemap: { type: 'vector', url: `pmtiles://${new URL(basemapUrl, window.location.href).href}`,
-              attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>' } }
+          ? { basemap: { type: 'vector', url: `pmtiles://${new URL(basemapUrl, window.location.href).href}` } }
           : {},
         layers: [{ id: 'ground', type: 'background', paint: { 'background-color': tokens.night } }, ...base.filter((l) => l.id !== 'background')],
       },
@@ -392,14 +413,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     mapRef.current = map;
     // The container can settle its size after the map starts (fonts, layout); without this the first frame never paints.
     const resize = new ResizeObserver(() => map.resize());
-    resize.observe(box.current);
+    resize.observe(container);
     map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
 
     map.once('style.load', async () => {
       const fc = flatten(await (await fetch('/data/tiles.geojson')).json());
       tilesRef.current = fc;
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
-      map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
+      map.addSource('tiles', { type: 'geojson', data: fc });
       const labels = map.getLayer(ROAD_LABELS) ? ROAD_LABELS : undefined;
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
         paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens),
@@ -474,10 +495,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
-    return () => {
+    teardown = () => {
       popupRef.current?.remove(); popupRef.current = null; badgesRef.current = null;
       resize.disconnect(); map.remove(); mapRef.current = null;
     };
+    }).catch(() => {});
+    return () => { cancelled = true; teardown(); };
   }, [basemapUrl, editions, latest, select, syncMassing, syncDev, syncDwell, syncBadges]);
 
   useEffect(() => {
