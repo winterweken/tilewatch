@@ -57,6 +57,10 @@ function colourExpr(mode: Mode, format: Format, editions: string[], latest: stri
 }
 
 const DEV_LAYERS = ['dev-dots', 'dev-blocks', 'dev-outline'] as const;
+/** The basemap's major road names. The tile layers go under them (and every other overlay under the tile lines), so
+    street names stay readable over the colours and the buildings. */
+const ROAD_LABELS = 'roads_labels_major';
+const GLYPHS = 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf';
 
 function el(tag: string, text: string, className?: string): HTMLElement {
   const e = document.createElement(tag);
@@ -149,7 +153,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   cofaOnRef.current = cofaOn;
   const badgesRef = useRef<Marker[] | null>(null);
 
-  // "Changes coming" and "built since release" counts on tiles: DOM markers, since the map style has no glyphs for text
+  // "Changes coming" and "built since release" counts on tiles: DOM markers rather than map text
   // layers. A built badge sits just below the coming badge on the same tile.
   const syncBadges = useCallback((map: MlMap) => {
     if (!devRef.current || !tilesRef.current) return;
@@ -302,8 +306,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       protocolAdded = true;
     }
     const tokens = readTokens();
+    // The only basemap text is major road names (highways and major roads); other labels and road shields stay off.
     const base = basemapUrl
-      ? layers('basemap', namedFlavor('black'), { lang: 'en' }).filter((l) => l.type !== 'symbol')
+      ? layers('basemap', namedFlavor('black'), { lang: 'en' })
+        .filter((l) => l.type !== 'symbol' || l.id === ROAD_LABELS)
+        // The flavour's grey-on-black names vanish over the tile colours: light text, a night halo.
+        .map((l) => (l.id === ROAD_LABELS
+          ? { ...l,
+              // Protomaps' major roads include tertiary collectors (Dewey Drive); names only for arterials and highways.
+              filter: ['all', ['in', ['get', 'kind'], ['literal', ['highway', 'major_road']]], ['!=', ['get', 'kind_detail'], 'tertiary']],
+              paint: { 'text-color': tokens['on-night'], 'text-halo-color': tokens.night, 'text-halo-width': 1.5 } } as typeof l
+          : l))
       : [];
     const map = new MlMap({
       container: box.current,
@@ -312,6 +325,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       attributionControl: { compact: true },
       style: {
         version: 8,
+        ...(basemapUrl ? { glyphs: GLYPHS } : {}),
         sources: basemapUrl
           ? { basemap: { type: 'vector', url: `pmtiles://${new URL(basemapUrl, window.location.href).href}`,
               attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>' } }
@@ -330,13 +344,14 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       tilesRef.current = fc;
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
       map.addSource('tiles', { type: 'geojson', data: fc, attribution: 'City of Toronto, OGL – Toronto' });
+      const labels = map.getLayer(ROAD_LABELS) ? ROAD_LABELS : undefined;
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
         paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens),
-          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } });
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } }, labels);
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
-        paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } });
+        paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } }, labels);
       map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
-        paint: { 'line-color': tokens.lime, 'line-width': 2.5 } });
+        paint: { 'line-color': tokens.lime, 'line-width': 2.5 } }, labels);
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
       syncMassing(map);
       syncDev(map);
