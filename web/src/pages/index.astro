@@ -9,6 +9,6 @@ const notice = staleNotice(loadJson<{ stale_sources: string[] }>('status.json'))
 const basemapUrl = import.meta.env.PUBLIC_BASEMAP_URL ?? '/basemap.pmtiles';
 ---
 <BaseLayout fullBleed description="Every City of Toronto 3D Massing tile, coloured by whether its file still matches the latest release.">
-  <TileMap client:only="react" summary={summary} basemapUrl={basemapUrl || null} notice={notice} />
+  <TileMap client:load summary={summary} basemapUrl={basemapUrl || null} notice={notice} />
   <noscript><p class="tw-page">The map needs JavaScript. The <a href="/changes/">changelog</a> and <a href="/methods/">methods</a> work without it.</p></noscript>
 </BaseLayout>

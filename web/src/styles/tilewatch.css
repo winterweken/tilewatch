@@ -104,6 +104,8 @@
   .tw-seg { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
   .tw-seg--view { margin: var(--space-4) 0 0; }
   .tw-toggle { flex: none; white-space: nowrap; min-width: 44px; min-height: 44px; justify-content: center; background: transparent; cursor: pointer; }
+  /* Without this a legend button keeps the browser's grey button fill, and its text fails contrast on it. */
+  .tw-seg .ndy-tag { background: transparent; cursor: pointer; }
   .tw-seg [aria-pressed="true"] { background: var(--on-night); color: var(--night); border-color: var(--on-night); }
   .tw-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.9375rem; color: var(--on-night-2); }
   .tw-legend li { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; }
@@ -174,6 +176,9 @@
   }
 }
 
+/* Outside @layer, like the popup rules below, to beat MapLibre's unlayered CSS: credit links are told apart from the
+   text around them by more than colour. */
+.tw-map .maplibregl-ctrl-attrib a { text-decoration: underline; }
 /* Outside @layer on purpose: these must beat MapLibre's unlayered popup CSS. */
 /* The map is always on night ground, so the building popup is dark in both themes. */
 .tw-building-popup .maplibregl-popup-content { background: var(--night); color: var(--on-night); border: 1px solid var(--glass-dark-edge); border-radius: var(--radius-sm); padding: var(--space-3) 52px var(--space-3) var(--space-3); min-height: 44px; font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.5; box-shadow: var(--shadow-glass-dark); }
