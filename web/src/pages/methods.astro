@@ -47,7 +47,7 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
     <ul>
       <li>
         Every footprint looks for its best match in the other release: the one it overlaps most, measured as the shared
-        area divided by the combined area. A match of 0.95 or more is the <em>same</em> building; 0.30 to 0.95 is
+        area divided by the combined area. A match of 0.95 or more is the <em>same</em> building; 0.30 to 0.95 is{' '}
         <em>reshaped</em>; below 0.30 the building is <em>added</em>. Looking the other way, an old footprint with no match
         of 0.30 or more was <em>removed</em>.
       </li>
@@ -137,15 +137,15 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
     <h3>Massing changes on the lot</h3>
     <p>
       For each site, Tilewatch checks whether any massing release published after the application was submitted added,
-      reshaped or removed a footprint on its lot.{dev && <> {fmt(dev.with_massing_changes)} sites have such a change.</>}
+      reshaped or removed a footprint on its lot.{dev && <> {fmt(dev.with_massing_changes)} sites have such a change.</>}{' '}
       A change can be this project being built, or something else on the same lot, so it is a pointer, not proof. When no
       release is newer than the application, there is nothing to check yet. When the newest release has been published but not
       compared yet, the popup says so instead of claiming there were no changes.
     </p>
     <h2 id="permits">Building permits</h2>
     <p>
-      The map also shows what is being built and what was finished recently, from the City's
-      <a href="https://open.toronto.ca/dataset/building-permits-active-permits/">active</a> and
+      The map also shows what is being built and what was finished recently, from the City's{' '}
+      <a href="https://open.toronto.ca/dataset/building-permits-active-permits/">active</a> and{' '}
       <a href="https://open.toronto.ca/dataset/building-permits-cleared-permits/">cleared</a> building permits, read every
       night. Only new buildings and additions count. Houses are left out: detached, semi-detached and row houses, duplexes
       and triplexes, and small residential projects such as laneway suites. A permit with revisions is read from its first
@@ -213,7 +213,7 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
     </p>
     <h2>Not official</h2>
     <p>
-      Tilewatch is not affiliated with the City of Toronto. Data: <a href={SITE.city}>3D Massing</a>, under the
+      Tilewatch is not affiliated with the City of Toronto. Data: <a href={SITE.city}>3D Massing</a>, under the{' '}
       <a href={SITE.licence}>Open Government Licence – Toronto</a>. Last updated {summary.generated_at.slice(0, 10)}.
     </p>
   </article>
