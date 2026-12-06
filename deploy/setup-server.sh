@@ -66,8 +66,9 @@ install -d -o root -g root -m 755 /srv/tilewatch /srv/tilewatch/static /srv/tile
 install -d -o root -g root -m 711 /srv/tilewatch/staging
 install -d -o tilewatch -g tilewatch -m 755 /var/lib/tilewatch /srv/tilewatch/builds
 
-# 7. Firewall: web and SSH. Close 22 to the public only after Tailscale is set up (deploy/README.md).
-ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
+# 7. Firewall: SSH only. The site comes in through the Cloudflare Tunnel, which connects out, so 80/443 stay closed.
+#    Close 22 to the public only after Tailscale is set up (deploy/README.md).
+ufw allow 22/tcp && ufw --force enable
 
 # 8. Security updates on their own.
 echo 'APT::Periodic::Update-Package-Lists "1"; APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
