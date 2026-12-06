@@ -1,5 +1,10 @@
 # Tilewatch: static site from the newest build, and the self-hosted basemap.
-tilewatch.notdedyet.com {
+# Served through a Cloudflare Tunnel: Cloudflare holds the certificate and cloudflared, on this box, sends plain HTTP
+# to localhost:80. So no automatic HTTPS here (it would redirect the tunnel's requests in a loop), and Caddy listens
+# on loopback only, so the site is reachable only through the tunnel.
+http://tilewatch.notdedyet.com {
+	bind 127.0.0.1 [::1]
+
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin

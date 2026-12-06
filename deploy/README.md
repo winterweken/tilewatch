@@ -1,7 +1,8 @@
 # Running Tilewatch on the VPS
 
 Debian 13, 4 GB RAM. Everything is static: a nightly job checks the City, rebuilds the site into a new folder and
-switches a symlink. Caddy serves it with automatic HTTPS.
+switches a symlink. Caddy serves it on localhost:80, and a Cloudflare Tunnel (`cloudflared`, on the same box) puts it
+on the web with Cloudflare's certificate. No web port is open to the internet.
 
 | Path | What |
 |---|---|
@@ -22,8 +23,10 @@ root-owned files.
 
 ## First time
 
-1. **DNS** (Cloudflare, notdedyet.com): `A` record `tilewatch` → the VPS's IPv4, **DNS only** (grey cloud), so Caddy
-   can get its certificate. Check: `dig +short tilewatch.notdedyet.com`.
+1. **Tunnel** (Cloudflare Zero Trust → Networks → Tunnels): run `cloudflared` on the VPS with the tunnel's token,
+   then on the tunnel **Add route** → published application: `tilewatch` . `notdedyet.com` → `http://localhost:80`.
+   That creates the DNS record; delete any older `A` record for `tilewatch` first. Check: `curl -I
+   https://tilewatch.notdedyet.com` (a 502 before step 3 only means Caddy isn't serving yet).
 2. **Server**: copy `deploy/setup-server.sh` over and run `sudo bash setup-server.sh`. It stops if anything already
    listens on 80/443.
 3. **Code**: `sudo bash deploy.sh https://github.com/winterweken/tilewatch.git` (the repo is public, so no deploy key). It installs the units and the
@@ -112,6 +115,13 @@ sudo systemctl start tilewatch.service && journalctl -u tilewatch -n 20
 ```
 
 Once the site shows the new build, `sudo rm -rf /opt/tilewatch.old`. Updates are then `deploy.sh` as above.
+
+## Moving to the Cloudflare Tunnel (December 2026)
+
+A server set up before the tunnel serves HTTPS itself and has 80/443 open. Add the tunnel route (First time, step 1),
+delete the old `A` record, then `sudo bash /opt/tilewatch/deploy/deploy.sh`: Caddy now serves plain HTTP on loopback
+only. Once https://tilewatch.notdedyet.com loads through the tunnel, close the web ports:
+`sudo ufw delete allow 80/tcp && sudo ufw delete allow 443/tcp`.
 
 ## Later: close SSH to the public
 
