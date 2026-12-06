@@ -164,6 +164,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const massingOnRef = useRef(true);
   massingOnRef.current = massingOn;
   const [tilted, setTilted] = useState(false);
+  // The panes render before the map chunk loads, so 3D can be pressed before there is a map: it is built at this pitch.
+  const tiltedRef = useRef(false);
+  tiltedRef.current = tilted;
   // Phones only: the legend starts folded behind a button so the map is visible. Wider screens ignore this.
   const [legendOpen, setLegendOpen] = useState(false);
   const [dev, setDev] = useState<DevInfo | null>(null);
@@ -400,6 +403,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       container,
       bounds: TORONTO,
       maxPitch: 70,
+      pitch: tiltedRef.current ? 60 : 0,
       attributionControl: { compact: true, customAttribution: firstViewCredits(!!basemapUrl, !!devRef.current) },
       style: {
         version: 8,
