@@ -34,14 +34,30 @@ export function changePairs(info: MassingInfo | null): { old: string; new: strin
 }
 
 /** Building colour: what the picked release did where the shape stands, else the plain building colour. */
-export function massingColourExpr(year: string | null, tokens: Record<string, string>): ExpressionSpecification | string {
+export function massingColourExpr(year: string | string[] | null, tokens: Record<string, string>): ExpressionSpecification | string {
   const plain = tokens[BUILDING_TOKEN];
-  if (!year) return plain;
+  const years = typeof year === 'string' ? [year] : year ?? [];
+  if (!years.length) return plain;
   const ch = ['coalesce', ['get', 'ch'], ''];
-  return ['case',
-    ['in', `${year}${CHANGE_CODE.added}`, ch], tokens[CHANGE_TOKEN.added],
-    ['in', `${year}${CHANGE_CODE.reshaped}`, ch], tokens[CHANGE_TOKEN.reshaped],
+  // Over several releases, added wins: a building added in the range was not there at its start, whatever came after.
+  const has = (code: string) => {
+    const tests = years.map((y) => ['in', `${y}${code}`, ch]);
+    return tests.length === 1 ? tests[0] : ['any', ...tests];
+  };
+  return ['case', has(CHANGE_CODE.added), tokens[CHANGE_TOKEN.added], has(CHANGE_CODE.reshaped), tokens[CHANGE_TOKEN.reshaped],
     plain] as unknown as ExpressionSpecification;
+}
+
+/** The releases a range covers: every release after `from`, up to and including `to`, oldest first. Each is the newer
+ *  side of one comparison, so a range's changes are those comparisons taken together. */
+export function rangeYears(pairs: { old: string; new: string }[], from: string | null, to: string | null): string[] {
+  if (!from || !to) return [];
+  return pairs.map((p) => p.new).filter((y) => y > from && y <= to).sort();
+}
+
+/** Every release the comparisons name, oldest first: the stops of the range slider. */
+export function releaseStops(pairs: { old: string; new: string }[]): string[] {
+  return [...new Set(pairs.flatMap((p) => [p.old, p.new]))].sort();
 }
 
 /** "Added in the 2019 release", newest first, from a shape's `ch` ("2019a,2026r"). */

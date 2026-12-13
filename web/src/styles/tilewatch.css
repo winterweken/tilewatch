@@ -111,11 +111,26 @@
   .tw-legend li { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; }
   .tw-legend__n { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-legend__heading { margin-top: var(--space-4); }
-  .tw-select { width: 100%; margin: 0 0 var(--space-3); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--on-night-3);
-    background: transparent; color: var(--on-night); font: inherit; font-family: var(--font-mono); font-size: 0.875rem; }
-  .tw-select option { background: var(--night); color: var(--on-night); }
-  .tw-select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
-  .tw-select ~ .tw-legend__unit { margin-bottom: var(--space-4); }
+  /* Two range inputs on one track: only the thumbs take the pointer, so either end can be dragged. */
+  .tw-range__value { margin: 0 0 var(--space-2); font-family: var(--font-mono); font-size: 0.9375rem; color: var(--on-night); }
+  .tw-range { position: relative; height: 28px; }
+  .tw-range::before, .tw-range::after { content: ''; position: absolute; top: 12px; height: 4px; border-radius: 2px; }
+  .tw-range::before { left: 0; right: 0; background: var(--on-night-3); opacity: .45; }
+  .tw-range::after { left: var(--tw-from); right: calc(100% - var(--tw-to)); background: var(--lime); }
+  .tw-range input { position: absolute; inset: 0; width: 100%; height: 28px; margin: 0; background: none; pointer-events: none;
+    -webkit-appearance: none; appearance: none; }
+  .tw-range input::-webkit-slider-runnable-track { background: none; }
+  .tw-range input::-moz-range-track { background: none; }
+  .tw-range input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid var(--night); background: var(--on-night); cursor: grab; position: relative; z-index: 1; }
+  .tw-range input::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid var(--night); background: var(--on-night); cursor: grab; }
+  .tw-range input:focus-visible { outline: none; }
+  .tw-range input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .tw-range input:focus-visible::-moz-range-thumb { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .tw-range__ends { display: flex; justify-content: space-between; margin: 0 0 var(--space-3); font-family: var(--font-mono);
+    font-size: 0.75rem; color: var(--on-night-3); }
+  .tw-range__ends ~ .tw-legend__unit { margin-bottom: var(--space-4); }
   .tw-legend__unit { margin: 4px 0 0; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-swatch { width: 16px; height: 16px; border-radius: 4px; opacity: .85; }
   .tw-panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }

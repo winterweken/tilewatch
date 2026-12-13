@@ -96,13 +96,16 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       height came from; from 2026 the popup also gives the roof level you clicked. Where the release gives <code>MAX_HEIGHT</code> as 0, the popup says so.
     </p>
     <p>
-      The 3D layer is coloured by one release at a time, picked in the legend. A building is marked <em>added</em> or
-      <em>reshaped</em> when it stands where that release added or reshaped a footprint, and the footprints the release
-      removed are drawn flat on the ground. The marks go by place, not by building: the buildings drawn are always the
+      The 3D layer is coloured by a range of releases, set with the two handles of the slider in the legend: every
+      release after the first handle, up to and including the second, is taken together. Over several releases a
+      building is <em>added</em> if any of them added a footprint there and <em>reshaped</em> if they only reshaped it,
+      and the legend's counts add up each release's changes, so a building one release added and a later one reshaped
+      is counted in both. A building is marked when it stands where a release in the range added or reshaped a footprint, and the footprints
+      those releases removed are drawn flat on the ground. The marks go by place, not by building: the buildings drawn are always the
       latest release's, so a building added in 2019 and redrawn since still shows as added in 2019, and one since
       demolished shows nothing. The map's <em>Changes</em> colouring shades each tile by how many footprints the picked
-      release added, reshaped or removed in it; its bands are set from that release's own counts, so compare tiles
-      within a release, not colours across releases.
+      releases added, reshaped or removed in it; its bands are set from that range's own counts, so compare tiles
+      within a range, not colours across ranges.
     </p>
     <h2 id="developments">Development applications</h2>
     <p>

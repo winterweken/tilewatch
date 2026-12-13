@@ -340,3 +340,39 @@ describe('tile change bands', () => {
     expect(bands.map((b) => b.count)).toEqual([1, 1, 0, 0]);
   });
 });
+
+import { rangeYears, releaseStops } from '../src/components/map/massing';
+import { changeCountExpr } from '../src/components/map/tiles';
+
+describe('a range of releases', () => {
+  const pairs = [{ old: '2023', new: '2025' }, { old: '2025', new: '2026' }, { old: '2022', new: '2023' }];
+  it('has every release as a stop, oldest first', () => {
+    expect(releaseStops(pairs)).toEqual(['2022', '2023', '2025', '2026']);
+  });
+  it('covers every release after the first, up to and including the last', () => {
+    expect(rangeYears(pairs, '2022', '2026')).toEqual(['2023', '2025', '2026']);
+    expect(rangeYears(pairs, '2023', '2025')).toEqual(['2025']);
+    expect(rangeYears(pairs, '2025', '2025')).toEqual([]);
+    expect(rangeYears(pairs, null, '2025')).toEqual([]);
+  });
+  it('colours a building added anywhere in the range as added, else reshaped', () => {
+    const tokens = { 'on-night-2': '#111111', lime: '#00ff00', 'ramp-3': '#ffaa00' };
+    const ch = ['coalesce', ['get', 'ch'], ''];
+    expect(massingColourExpr(['2023', '2025'], tokens)).toEqual(['case',
+      ['any', ['in', '2023a', ch], ['in', '2025a', ch]], '#00ff00',
+      ['any', ['in', '2023r', ch], ['in', '2025r', ch]], '#ffaa00',
+      '#111111']);
+    expect(massingColourExpr(['2023'], tokens)).toEqual(massingColourExpr('2023', tokens));
+    expect(massingColourExpr([], tokens)).toBe('#111111');
+  });
+  it('adds up a tile\'s changes over the range', () => {
+    expect(changeCountExpr(['2023'])).toEqual(['coalesce', ['get', 'chg_2023'], 0]);
+    expect(changeCountExpr(['2023', '2025'])).toEqual(['+', ['coalesce', ['get', 'chg_2023'], 0], ['coalesce', ['get', 'chg_2025'], 0]]);
+    const tile = (name: string, changes: Record<string, number>) => ({
+      type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [0, 0] },
+      properties: { name, skp: { edition: '2026' }, dwg: { edition: '2019' }, changes } });
+    const fc = flatten({ type: 'FeatureCollection', features: [tile('A', { '2023': 1, '2025': 0 }), tile('B', { '2023': 0, '2025': 0 }), tile('C', { '2023': 0, '2025': 3 })] });
+    expect(changeBands(fc, ['2023', '2025'])[0].count).toBe(1);
+    expect(changeBands(fc, ['2023'])[0].count).toBe(2);
+  });
+});
