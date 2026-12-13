@@ -217,3 +217,94 @@ def test_changed_geoms_classes():
     assert [c for c, _ in out] == ["reshaped", "added", "removed"]
     assert shapely.from_wkb(out[1][1]).equals(box(50, 0, 60, 10))
     assert shapely.from_wkb(out[2][1]).equals(box(200, 0, 210, 10))
+
+
+def _zip_parts(tmp_path, faces, ids, base, height, name="3DMassingShapefile_2026_WGS84"):
+    """A release in the 2026 layout: PolygonZ faces grouped by buildingid."""
+    import zipfile
+
+    import pyogrio.raw
+
+    folder = tmp_path / "src2026"
+    folder.mkdir()
+    pyogrio.raw.write(str(folder / f"{name}.shp"), shapely.to_wkb(np.array(faces, dtype=object)),
+                      [np.asarray(ids, dtype=np.int64), np.asarray(base, dtype=float),
+                       np.asarray(height, dtype=float)],
+                      fields=["buildingid", "baseelev", "bldgheight"], geometry_type="Polygon Z", crs="EPSG:3857",
+                      driver="ESRI Shapefile")
+    out = tmp_path / "2026.zip"
+    with zipfile.ZipFile(out, "w") as z:
+        for f in folder.iterdir():
+            z.write(f, f.name)
+    return out
+
+
+def _flat(x0, y0, x1, y1, z):
+    return shapely.Polygon([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)])
+
+
+def _wall(x0, y0, x1, y1, z0, z1):
+    """A vertical face: no area seen from above."""
+    return shapely.Polygon([(x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)])
+
+
+def test_parts_layout_merges_faces_into_one_footprint_per_building(tmp_path):
+    from tilewatch.compare import load_release
+
+    faces = [
+        _flat(0, 0, 10, 10, 110), _flat(10, 0, 20, 10, 120), _wall(0, 0, 10, 0, 100, 110),  # building 7: two roofs, a wall
+        _flat(50, 0, 60, 10, 105),  # building 9: one roof
+        _wall(80, 0, 90, 0, 100, 110),  # building 11: only a wall, no footprint
+    ]
+    z = _zip_parts(tmp_path, faces, ids=[7, 7, 7, 9, 11], base=[100, 100, 98, 100, 100],
+                   height=[10, 20, 12, 5, 10])
+    r = load_release("2026", z)
+    assert len(r.geoms) == 2
+    assert shapely.area(r.geoms[0]) == pytest.approx(200) and shapely.bounds(r.geoms[0]).tolist() == [0, 0, 20, 10]
+    assert not shapely.has_z(r.geoms).any()
+    # Building 7: roofs at 110 and 120 over equal areas, ground the lowest base (98, from the wall).
+    assert r.height_msl[0] == pytest.approx(115) and r.surf_elev[0] == pytest.approx(98)
+    assert r.avg_height[0] == pytest.approx(17) and r.max_height[0] == pytest.approx(22)
+    assert (r.height_msl[1], r.avg_height[1], r.max_height[1]) == pytest.approx((105, 5, 5))
+    assert list(r.height_src) == ["", ""]
+
+
+def test_parts_layout_compares_buildings_with_last_years_footprints(tmp_path):
+    from tilewatch.compare import load_release
+
+    old = rel("2025", [box(0, 0, 20, 10), box(50, 0, 60, 10)])
+    faces = [_flat(0, 0, 10, 10, 110), _flat(10, 0, 20, 10, 110), _flat(50, 0, 60, 10, 105), _flat(200, 0, 210, 10, 104)]
+    new = load_release("2026", _zip_parts(tmp_path, faces, ids=[1, 1, 2, 3], base=[100] * 4, height=[10, 10, 5, 4]))
+    r = compare(old, new)
+    assert list(r.new_class) == ["same", "same", "added"]
+    assert not r.old_removed.any()
+
+
+def test_parts_layout_without_heights_is_refused(tmp_path):
+    import zipfile
+
+    import pyogrio.raw
+
+    from tilewatch.compare import load_release
+
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    pyogrio.raw.write(str(folder / "3DMassingShapefile_2026_WGS84.shp"),
+                      shapely.to_wkb(np.array([box(0, 0, 1, 1)], dtype=object)), [np.array([1])],
+                      fields=["buildingid"], geometry_type="Polygon", crs="EPSG:3857", driver="ESRI Shapefile")
+    out = tmp_path / "2026.zip"
+    with zipfile.ZipFile(out, "w") as zf:
+        for f in folder.iterdir():
+            zf.write(f, f.name)
+    with pytest.raises(ValueError, match="baseelev"):
+        load_release("2026", out)
+
+
+def test_parts_layout_reads_in_batches(tmp_path, monkeypatch):
+    from tilewatch import compare as c
+
+    monkeypatch.setattr(c, "PARTS_BATCH", 2)
+    faces = [_flat(10 * k, 0, 10 * k + 5, 5, 103) for k in range(5)]
+    r = c.load_release("2026", _zip_parts(tmp_path, faces, ids=[1, 2, 1, 3, 2], base=[100] * 5, height=[3] * 5))
+    assert len(r.geoms) == 3
+    assert shapely.area(r.geoms).tolist() == pytest.approx([50, 50, 25])

@@ -81,8 +81,16 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       larger pieces. Most of the 2016→2017 change is the 2017 release splitting those footprints, not new building.
     </p>
     <p>
-      The 3D layer is the latest release's footprints, each extruded by its <code>AVG_HEIGHT</code> and standing at
-      ground level 0, so there is no terrain. Click a building to see its average and maximum height and where the
+      The 2026 release changed shape. Each building is no longer one footprint but a set of 3D faces, roofs and walls,
+      grouped by <code>buildingid</code>; downtown models run to thousands of faces. Tilewatch merges each building's
+      faces into one footprint before comparing, so 2025→2026 compares buildings with buildings. Its height is the
+      roofs' level above the building's lowest ground point, averaged over the roof area, and its maximum height is
+      the highest face. The City also re-traced much of the city for 2026, adding buildings such as laneway garages
+      the 2025 release did not have, so that pair counts more change than was built.
+    </p>
+    <p>
+      The 3D layer is the latest release's footprints, each extruded by its <code>AVG_HEIGHT</code> (from 2026, the
+      merged height above) and standing at ground level 0, so there is no terrain. Click a building to see its average and maximum height and where the
       height came from. Where the release gives <code>MAX_HEIGHT</code> as 0, the popup says so.
     </p>
     <h2 id="developments">Development applications</h2>

@@ -11,7 +11,7 @@ import shapely
 from shapely.geometry import box
 
 from tilewatch import db
-from tilewatch.compare import OUTSIDE, to_lonlat
+from tilewatch.compare import METHOD_VERSION, OUTSIDE, to_lonlat
 from tilewatch.developments import build
 from tilewatch.developments.build import sites_from
 from tilewatch.sources.applications import Application
@@ -106,7 +106,8 @@ def _pair(conn, old, new, published, cls, geom):
     from tilewatch.releases import RELEASES
     _release(conn, old, RELEASES[old].isoformat())
     _release(conn, new, published)
-    conn.execute("INSERT OR IGNORE INTO pairs VALUES (?,?,3,?,?,'t','x')", (old, new, "sha" + old, "sha" + new))
+    conn.execute("INSERT OR IGNORE INTO pairs VALUES (?,?,?,?,?,'t','x')",
+                 (old, new, METHOD_VERSION, "sha" + old, "sha" + new))
     conn.execute("INSERT INTO pair_changes VALUES (?,?,?,?)", (old, new, cls, shapely.to_wkb(geom)))
 
 
