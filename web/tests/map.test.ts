@@ -166,7 +166,7 @@ describe('50G_NORTH3 from the export', () => {
   });
 });
 
-import { buildingLines, heightExpr, massingAvailable, tileFillOpacity } from '../src/components/map/massing';
+import { BUILDING_TOKEN, buildingLines, heightExpr, massingAvailable, tileFillOpacity } from '../src/components/map/massing';
 
 describe('massing', () => {
   it('needs a real sidecar', () => {
@@ -180,6 +180,9 @@ describe('massing', () => {
   it('dims the tile colours only from z14, where buildings start', () => {
     expect(tileFillOpacity(false)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.22]);
     expect(tileFillOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.11]);
+  });
+  it('has the building colour token among the tokens it reads', () => {
+    expect(TOKEN_NAMES).toContain(BUILDING_TOKEN);
   });
   it('names the roof level only for a faces release', () => {
     expect(buildingLines({ height: 42, avg_height: 30.5, max_height: 50, height_src: '' }, '2026', true))
