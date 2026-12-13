@@ -185,6 +185,12 @@ export function atParam(search: string): { lon: number; lat: number; zoom: numbe
   return { lon, lat, zoom: Math.min(18, Math.max(10, zoom)) };
 }
 
+/** A page opened with an `?at=` link, as a development application or permit gives, starts with Developments on so the
+ *  site it points at is drawn; any other page load starts with them off. */
+export function devStartsOn(search: string): boolean {
+  return atParam(search) !== null;
+}
+
 /** Tile badges ("changes coming", "built since release") show from this zoom. */
 export const BADGE_MIN = 11;
 

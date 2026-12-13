@@ -6,12 +6,12 @@ import { editionColour, readTokens, resolveColour, verdictColour, type Verdict }
 import { flatten } from './tiles';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
 import {
-  buildingLines, heightColourExpr, heightKey, MASSING_CLICK, MASSING_FULL, MASSING_MIN, massingAvailable, tileFillOpacity,
+  BUILDING_TOKEN, buildingLines, heightExpr, MASSING_CLICK, MASSING_FULL, MASSING_MIN, massingAvailable, tileFillOpacity,
   type MassingInfo,
 } from './massing';
 import TilePanel from './TilePanel';
 import {
-  atParam, BADGE_MIN, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
+  atParam, BADGE_MIN, devStartsOn, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
   type DevInfo,
 } from './developments';
 import { dwellingColourExpr, dwellingKey, dwellingLines, dwellingsAvailable, type DwellingInfo } from './dwellings';
@@ -171,8 +171,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const [legendOpen, setLegendOpen] = useState(false);
   const [dev, setDev] = useState<DevInfo | null>(null);
   const devRef = useRef<DevInfo | null>(null);
-  const [devOn, setDevOn] = useState(true);
-  const devOnRef = useRef(true);
+  const [devOn, setDevOn] = useState(false);
+  const devOnRef = useRef(false);
   devOnRef.current = devOn;
   const [cofaOn, setCofaOn] = useState(false);
   const cofaOnRef = useRef(false);
@@ -221,8 +221,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         attribution: `City of Toronto 3D Massing ${info.year}, OGL – Toronto` });
       map.addLayer({ id: 'massing', type: 'fill-extrusion', source: 'massing', 'source-layer': 'massing', minzoom: MASSING_MIN,
         paint: {
-          'fill-extrusion-height': ['coalesce', ['get', 'avg_height'], 0],
-          'fill-extrusion-color': heightColourExpr(tokens),
+          'fill-extrusion-height': heightExpr(),
+          'fill-extrusion-color': resolveColour(`var(--${BUILDING_TOKEN})`, tokens),
           'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], MASSING_MIN, 0, MASSING_FULL, 0.9],
         } }, map.getLayer('dev-dots') ? 'dev-dots' : 'tile-line');
     }
@@ -434,10 +434,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
         paint: { 'line-color': tokens.lime, 'line-width': 2.5 } }, labels);
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
+      // A link to a development site (?at=) opens with Developments on; a plain page load has them off.
+      const at = atParam(window.location.search);
+      if (devStartsOn(window.location.search)) { devOnRef.current = true; setDevOn(true); }
       syncMassing(map);
       syncDev(map);
       syncDwell(map);
-      const at = atParam(window.location.search);
       if (at) map.jumpTo({ center: [at.lon, at.lat], zoom: at.zoom });
       if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, !at);
     });
@@ -460,7 +462,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         const b = map.queryRenderedFeatures(e.point, { layers: ['massing'] })[0];
         if (b) {
           const content = document.createElement('div');
-          for (const line of buildingLines(b.properties ?? {}, info.year)) {
+          for (const line of buildingLines(b.properties ?? {}, info.year, info.faces)) {
             const p = document.createElement('p');
             p.textContent = line;
             p.style.margin = '0';
@@ -641,18 +643,6 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           ))}
         </ul>
         </>
-        )}
-        {massing && massingOn && (
-          <>
-            <p className="tw-pane__kicker tw-legend__heading">Building height</p>
-            <ul className="tw-legend tw-legend--heights">
-              {heightKey().map((i) => (
-                <li key={i.key}><span className="tw-swatch" style={{ background: `var(--${i.token})` }} aria-hidden="true" />
-                  <span className="tw-legend__h">{i.label.replace(' m', '')}</span></li>
-              ))}
-            </ul>
-            <p className="tw-legend__unit">metres</p>
-          </>
         )}
         {dev && devOn && (
           <>

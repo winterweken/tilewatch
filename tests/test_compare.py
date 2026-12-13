@@ -219,7 +219,7 @@ def test_changed_geoms_classes():
     assert shapely.from_wkb(out[2][1]).equals(box(200, 0, 210, 10))
 
 
-def _zip_parts(tmp_path, faces, ids, base, height, name="3DMassingShapefile_2026_WGS84"):
+def _zip_parts(tmp_path, faces, ids, base, height, name="3DMassingShapefile_2026_WGS84", crs="EPSG:3857"):
     """A release in the 2026 layout: PolygonZ faces grouped by buildingid."""
     import zipfile
 
@@ -230,7 +230,7 @@ def _zip_parts(tmp_path, faces, ids, base, height, name="3DMassingShapefile_2026
     pyogrio.raw.write(str(folder / f"{name}.shp"), shapely.to_wkb(np.array(faces, dtype=object)),
                       [np.asarray(ids, dtype=np.int64), np.asarray(base, dtype=float),
                        np.asarray(height, dtype=float)],
-                      fields=["buildingid", "baseelev", "bldgheight"], geometry_type="Polygon Z", crs="EPSG:3857",
+                      fields=["buildingid", "baseelev", "bldgheight"], geometry_type="Polygon Z", crs=crs,
                       driver="ESRI Shapefile")
     out = tmp_path / "2026.zip"
     with zipfile.ZipFile(out, "w") as z:
@@ -330,3 +330,70 @@ def test_parts_layout_with_only_walls_is_an_empty_release(tmp_path):
     r = load_release("2026", _zip_parts(tmp_path, [_wall(0, 0, 10, 0, 100, 110), _wall(20, 0, 30, 0, 100, 110)],
                                         ids=[1, 2], base=[100, 100], height=[10, 10]))
     assert len(r.geoms) == 0 and len(r.avg_height) == 0
+
+
+def test_shapes_are_one_per_roof_face_with_the_buildings_heights(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    faces = [_flat(0, 0, 10, 10, 110), _flat(10, 0, 20, 10, 120), _wall(0, 0, 10, 0, 100, 110),
+             _flat(50, 0, 60, 10, 105), _wall(80, 0, 90, 0, 100, 110)]
+    z = _zip_parts(tmp_path, faces, ids=[7, 7, 7, 9, 11], base=[100, 100, 98, 100, 100], height=[10, 20, 12, 5, 10])
+    s = load_shapes("2026", z)
+    assert s.faces and len(s.geoms) == 3 and not shapely.has_z(s.geoms).any()
+    assert s.height.tolist() == pytest.approx([12, 22, 5])  # tops 110, 120 above ground 98; 105 above 100
+    assert s.avg_height.tolist() == pytest.approx([17, 17, 5])
+    assert s.max_height.tolist() == pytest.approx([22, 22, 5])
+    assert list(s.height_src) == ["", "", ""]
+
+
+def test_shapes_keep_an_unmeasured_face_unknown_and_clamp_below_ground(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    faces = [_flat(0, 0, 10, 10, 110), _flat(10, 0, 20, 10, 120), _flat(20, 0, 30, 10, 90)]
+    z = _zip_parts(tmp_path, faces, ids=[7, 7, 7], base=[100, float("nan"), 100], height=[10, 20, -10])
+    s = load_shapes("2026", z)
+    assert s.height[0] == pytest.approx(10) and np.isnan(s.height[1]) and s.height[2] == 0
+
+
+def test_shapes_of_a_release_with_only_walls_are_empty(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    z = _zip_parts(tmp_path, [_wall(0, 0, 10, 0, 100, 110)], ids=[1], base=[100], height=[10])
+    s = load_shapes("2026", z)
+    assert s.faces and len(s.geoms) == 0 and len(s.height) == 0
+
+
+def test_shapes_of_a_footprint_release_are_its_buildings(tmp_path):
+    from tilewatch.compare import load_release, load_shapes
+
+    z = _zip_release(tmp_path, "2025", "3DMassingShapefile_2025_WGS84", [box(0, 0, 10, 10)], "EPSG:3857",
+                     {"AVG_HEIGHT": [12.0], "MAX_HEIGHT": [15.0], "HEIGHT_SRC": ["LiDAR"]})
+    s, r = load_shapes("2025", z), load_release("2025", z)
+    assert not s.faces and len(s.geoms) == len(r.geoms) == 1
+    assert s.height.tolist() == s.avg_height.tolist() == [12.0] and list(s.height_src) == ["LiDAR"]
+
+
+def test_shapes_reproject_a_lonlat_faces_release(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    def flat(x, y, z):  # a box 0.0001 degrees wide
+        return _flat(x, y, x + 0.0001, y + 0.0001, z)
+
+    faces = [flat(-79.38, 43.65, 110), flat(-79.3799, 43.65, 120)]
+    z = _zip_parts(tmp_path, faces, ids=[1, 1], base=[100, 100], height=[10, 20], crs="EPSG:4326")
+    s = load_shapes("2026", z)
+    assert len(s.geoms) == 2
+    cx, cy = shapely.get_x(mercator({"type": "Point", "coordinates": [-79.38, 43.65]})), shapely.get_y(
+        mercator({"type": "Point", "coordinates": [-79.38, 43.65]}))
+    x0, y0, x1, y1 = shapely.bounds(s.geoms).T
+    assert (abs(x0 - cx) < 1000).all() and (abs(x1 - cx) < 1000).all()
+    assert (abs(y0 - cy) < 1000).all() and (abs(y1 - cy) < 1000).all()
+
+
+def test_shapes_of_a_footprint_release_never_have_a_negative_height(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    z = _zip_release(tmp_path, "2025", "3DMassingShapefile_2025_WGS84", [box(0, 0, 10, 10)], "EPSG:3857",
+                     {"AVG_HEIGHT": [-3.0]})
+    s = load_shapes("2025", z)
+    assert s.height.tolist() == [0.0] and s.avg_height.tolist() == [-3.0]

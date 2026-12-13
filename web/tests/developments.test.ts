@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOKEN_NAMES } from '../src/components/map/colours';
 import {
-  atParam, BADGE_MIN, crossrefLine, DEV_BLOCK_MIN, devAvailable, devFilter, PERMIT_SEARCH_URL, siteLines, STATUS_LABEL, STATUS_ORDER,
+  atParam, BADGE_MIN, devStartsOn, crossrefLine, DEV_BLOCK_MIN, devAvailable, devFilter, PERMIT_SEARCH_URL, siteLines, STATUS_LABEL, STATUS_ORDER,
   STATUS_TOKEN, statusColourExpr, tileBadges,
 } from '../src/components/map/developments';
 
@@ -157,4 +157,11 @@ describe('tileBadges', () => {
     expect(b.lat).toBeCloseTo(43.605);
     expect(BADGE_MIN).toBe(11);
   });
+});
+
+describe('devStartsOn', () => {
+  it('is off for a plain page load', () => expect(devStartsOn('')).toBe(false));
+  it('is on for an ?at= link', () => expect(devStartsOn('?at=-79.38,43.65,17')).toBe(true));
+  it('is off for a ?tile= link alone', () => expect(devStartsOn('?tile=50G_NORTH1')).toBe(false));
+  it('is off for an unusable ?at=', () => expect(devStartsOn('?at=nope')).toBe(false));
 });

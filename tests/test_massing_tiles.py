@@ -1,6 +1,8 @@
+import gc
 import json
 import os
 import subprocess
+import weakref
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +13,7 @@ import shapely
 from shapely.geometry import box
 
 from tilewatch import db, massing_tiles, publish
-from tilewatch.compare import load_release
+from tilewatch.compare import load_shapes
 from tilewatch.massing_tiles import build_massing, features
 
 NOW = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
@@ -41,16 +43,24 @@ def _zip(tmp_path, avg=(12.345,), mx=(0,), src=("LiDAR",)):
 
 def test_features_are_lonlat_with_rounded_heights(tmp_path):
     z = _zip(tmp_path)
-    f = next(features(load_release("2025", z)))
+    f = next(features(load_shapes("2025", z)))
     lon, lat = f["geometry"]["coordinates"][0][0]
     assert -79.5 < lon < -79.3 and 43.6 < lat < 43.7
-    assert f["properties"] == {"avg_height": 12.3, "max_height": 0.0, "height_src": "LiDAR"}
+    assert f["properties"] == {"height": 12.3, "avg_height": 12.3, "max_height": 0.0, "height_src": "LiDAR"}
+
+
+def test_features_of_a_faces_release_are_one_per_roof_level(tmp_path):
+    z = _zip_parts(tmp_path)
+    fs = list(features(load_shapes("2026", z)))
+    assert [f["properties"]["height"] for f in fs] == [10.0, 20.0]
+    assert {f["properties"]["avg_height"] for f in fs} == {15.0} and {f["properties"]["max_height"] for f in fs} == {20.0}
 
 
 def test_missing_height_is_null(tmp_path):
     z = _zip(tmp_path, avg=(float("nan"),), mx=(5.0,))
-    f = next(features(load_release("2025", z)))
+    f = next(features(load_shapes("2025", z)))
     assert f["properties"]["avg_height"] is None and f["properties"]["max_height"] == 5.0
+    assert f["properties"]["height"] is None
 
 
 class Fake:
@@ -69,6 +79,23 @@ class Fake:
             fh.write(self.content or f"pmtiles{self.calls}".encode())
 
 
+def _zip_parts(tmp_path):
+    """A release in the 2026 layout: building 7 with roofs at 110 and 120 m over ground 100 m."""
+    faces = [shapely.Polygon([(x, Y0, z), (x + 10, Y0, z), (x + 10, Y0 + 10, z), (x, Y0 + 10, z)])
+             for x, z in ((X0, 110.0), (X0 + 10, 120.0))]
+    folder = tmp_path / "src2026"
+    folder.mkdir()
+    pyogrio.raw.write(str(folder / "3DMassingShapefile_2026_WGS84.shp"), shapely.to_wkb(np.array(faces, dtype=object)),
+                      [np.array([7, 7], dtype=np.int64), np.array([100.0, 100.0]), np.array([10.0, 20.0])],
+                      fields=["buildingid", "baseelev", "bldgheight"], geometry_type="Polygon Z", crs="EPSG:3857",
+                      driver="ESRI Shapefile")
+    out = tmp_path / "2026.zip"
+    with zipfile.ZipFile(out, "w") as z:
+        for f in folder.iterdir():
+            z.write(f, f.name)
+    return out
+
+
 def _setup(tmp_path, sha="a", zipped=True):
     conn = db.connect(":memory:")
     conn.execute("INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, size, listed, "
@@ -85,8 +112,8 @@ def test_builds_then_skips_same_sha(tmp_path):
     r1 = build_massing(conn, raw, out, NOW, run_fn=fake)
     assert r1.status == "built" and r1.year == "2025" and (out / "massing.pmtiles").exists()
     side = json.loads((out / "massing.json").read_text())
-    assert side == {"year": "2025", "sha256": "a", "version": massing_tiles.TILE_VERSION, "buildings": 2,
-                    "built_at": "2026-12-03T09:00:00Z"}
+    assert side == {"year": "2025", "sha256": "a", "version": 4, "buildings": 2,
+                    "faces": False, "built_at": "2026-12-03T09:00:00Z"}
     assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
     assert fake.argv[fake.argv.index("-o") + 1].endswith(".pmtiles")  # tippecanoe picks the format by extension
     assert "-Z14" in fake.argv and "-z16" in fake.argv  # no z13: those tiles were huge and drawn nearly transparent
@@ -94,6 +121,15 @@ def test_builds_then_skips_same_sha(tmp_path):
     assert fake.argv[fake.argv.index("-t") + 1] == str(Path(fake.argv[-1]).parent)  # scratch goes with the work folder
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
+
+
+def test_sidecar_says_whether_the_tiles_hold_faces(tmp_path):
+    conn, raw, out = _setup(tmp_path, zipped=False)
+    conn.execute("UPDATE releases SET year='2026'")
+    _zip_parts(tmp_path)
+    assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "built"
+    assert json.loads((out / "massing.json").read_text()) == {
+        "year": "2026", "sha256": "a", "version": 4, "buildings": 2, "faces": True, "built_at": "2026-12-03T09:00:00Z"}
 
 
 def test_rebuilds_when_the_city_replaces_the_release(tmp_path):
@@ -261,3 +297,26 @@ def test_stale_leftovers_are_removed_even_when_unchanged(tmp_path):
     (out / "massing.tmp.pmtiles").write_bytes(b"x")
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "unchanged"
     assert not (out / "massing-old").exists() and not (out / "massing.tmp.pmtiles").exists()
+
+
+def test_shapes_are_released_before_tippecanoe_runs(tmp_path, monkeypatch):
+    conn, raw, out = _setup(tmp_path)
+    real = massing_tiles.load_shapes
+    refs = []
+
+    def tracked(year, zip_path):
+        shapes = real(year, zip_path)
+        refs.append(weakref.ref(shapes))
+        return shapes
+
+    monkeypatch.setattr(massing_tiles, "load_shapes", tracked)
+    alive = []
+
+    class Check(Fake):
+        def __call__(self, cmd, **kw):
+            gc.collect()
+            alive.append(refs[0]() is not None)
+            return super().__call__(cmd, **kw)
+
+    assert build_massing(conn, raw, out, NOW, run_fn=Check()).status == "built"
+    assert alive == [False]  # the shape set must not be held in memory while tippecanoe runs
