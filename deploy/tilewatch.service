@@ -12,6 +12,8 @@ Group=tilewatch
 Environment=HOME=/var/lib/tilewatch
 Environment=UV_CACHE_DIR=/var/lib/tilewatch/.cache/uv
 Environment=npm_config_cache=/var/lib/tilewatch/.cache/npm
+# Each stage's line reaches the journal as it finishes, not all at once when the pipeline exits.
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/tilewatch/deploy/run-nightly.sh
 KillMode=control-group
 Nice=10
