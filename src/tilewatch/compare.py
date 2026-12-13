@@ -57,6 +57,18 @@ class Release:
 
 
 @dataclass
+class MassingShapes:
+    """What the map's 3D layer draws: one shape per roof face (2026 layout) or per building (earlier releases)."""
+    year: str
+    faces: bool  # True: one shape per roof face; False: one per building
+    geoms: np.ndarray  # 2D polygons, EPSG:3857
+    height: np.ndarray  # top of this shape above the building's ground, m; NaN unknown; never negative
+    avg_height: np.ndarray  # the building's, as load_release gives it
+    max_height: np.ndarray
+    height_src: np.ndarray  # object array of str
+
+
+@dataclass
 class PairResult:
     new_class: np.ndarray  # "same" | "reshaped" | "added", one per new polygon
     new_best: np.ndarray  # index of the best-matching old polygon, -1 when none intersects
@@ -91,12 +103,8 @@ def from_polygons(year: str, geoms, avg_height=None, max_height=None, surf_elev=
                             "height_msl": num(height_msl), "height_src": src})
 
 
-def load_release(year: str, zip_path: Path) -> Release:
-    """Read one release's shapefile straight from its zip, in Web Mercator.
-
-    Most releases are stored in EPSG:3857 already; 2016 is in lon/lat (EPSG:4326) and is projected with the same
-    spherical formula as the tile outlines. Any other frame is refused rather than compared wrongly.
-    """
+def _open(year: str, zip_path: Path) -> tuple[str, set[str], int, str]:
+    """Locate a release's shapefile in its zip and check its frame: (GDAL path, field names, features, CRS)."""
     with zipfile.ZipFile(zip_path) as z:
         shp = find_shp(year, z.namelist())
     if shp is None:
@@ -106,9 +114,18 @@ def load_release(year: str, zip_path: Path) -> Release:
     crs = info["crs"]
     if crs not in ("EPSG:3857", "EPSG:4326"):
         raise ValueError(f"{year} release: geometry in {crs}, expected EPSG:3857 or EPSG:4326")
-    present = set(info["fields"])
+    return path, set(info["fields"]), int(info["features"]), crs
+
+
+def load_release(year: str, zip_path: Path) -> Release:
+    """Read one release's shapefile straight from its zip, in Web Mercator.
+
+    Most releases are stored in EPSG:3857 already; 2016 is in lon/lat (EPSG:4326) and is projected with the same
+    spherical formula as the tile outlines. Any other frame is refused rather than compared wrongly.
+    """
+    path, present, n, crs = _open(year, zip_path)
     if PARTS_ID in present:
-        return _load_parts(year, path, present, int(info["features"]), crs)
+        return _load_parts(year, path, present, n, crs)
     wanted = [f for f in (*_NUMERIC.values(), "HEIGHT_SRC") if f in present]
     meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=wanted)
     data = dict(zip(meta["fields"], fields, strict=True))  # file order, not the order of `columns=`
@@ -130,13 +147,13 @@ def _union(geoms: np.ndarray) -> shapely.Geometry:
         return shapely.union_all(shapely.make_valid(shapely.set_precision(geoms, GRID)), grid_size=GRID)
 
 
-def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Release:
-    """The 2026 layout: one footprint per `buildingid`, the union of its faces' 2D outlines.
+def _read_parts(year: str, path: str, present: set[str], n: int, crs: str):
+    """Read the 2026 layout: its roof faces, and the heights of the buildings they belong to.
 
-    Heights come from the faces: ground (`surf_elev`) is the lowest `baseelev`, the top (`height_msl`) is the faces'
-    `baseelev + bldgheight` averaged over their footprint area, `avg_height` is that top above ground and `max_height`
-    the highest face above ground. The layout has no `HEIGHT_SRC`. Read in batches, so a release of millions of faces
-    never sits in memory as 3D geometry.
+    Returns `faces` (2D polygons in EPSG:3857), `inv` (each face's index into the buildings), `top` (each face's
+    `baseelev + bldgheight`, NaN when unmeasured) and, per building, `ground`, `roof` and `highest`. Ground is the
+    lowest `baseelev`, `roof` is the faces' tops averaged over their footprint area and `highest` the highest top.
+    Read in batches, so a release of millions of faces never sits in memory as 3D geometry.
     """
     missing = {PARTS_BASE, PARTS_HEIGHT} - present
     if missing:
@@ -171,8 +188,7 @@ def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Re
     k = len(buildings)
     if k == 0:
         nan = np.full(0, np.nan)
-        return _clean(year, np.empty(0, dtype=object), {"avg_height": nan, "max_height": nan, "surf_elev": nan,
-                                                        "height_msl": nan, "height_src": np.full(0, "", dtype=object)})
+        return np.empty(0, dtype=object), inv, nan, nan, nan, nan
     # Heights use only the measurements a face has; a building with none keeps NaN, like the footprint layout.
     face_area = area[area > 0]
     face_top = top[area > 0]
@@ -191,7 +207,21 @@ def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Re
     has_top = on & np.isfinite(top)
     np.maximum.at(highest, where[has_top], top[has_top])
     highest[np.isinf(highest)] = np.nan
+    return faces, inv, face_top, ground, roof, highest
 
+
+def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Release:
+    """The 2026 layout: one footprint per `buildingid`, the union of its faces' 2D outlines.
+
+    Heights: `surf_elev` is the ground, `height_msl` the roof, `avg_height` the roof above ground and `max_height` the
+    highest face above ground. The layout has no `HEIGHT_SRC`.
+    """
+    faces, inv, _top, ground, roof, highest = _read_parts(year, path, present, n, crs)
+    k = len(ground)
+    if k == 0:
+        nan = np.full(0, np.nan)
+        return _clean(year, faces, {"avg_height": nan, "max_height": nan, "surf_elev": nan, "height_msl": nan,
+                                    "height_src": np.full(0, "", dtype=object)})
     footprints = np.empty(k, dtype=object)
     order = np.argsort(inv, kind="stable")
     starts = np.flatnonzero(np.r_[True, np.diff(inv[order]) != 0])
@@ -202,6 +232,26 @@ def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Re
     attrs = {"avg_height": roof - ground, "max_height": highest - ground, "surf_elev": ground, "height_msl": roof,
              "height_src": np.full(k, "", dtype=object)}
     return _clean(year, footprints, attrs)
+
+
+def load_shapes(year: str, zip_path: Path) -> MassingShapes:
+    """A release as the shapes the map's 3D layer draws, in Web Mercator.
+
+    The 2026 layout gives one shape per roof face, each as high as its own top above the building's ground (walls are
+    not shapes); an unmeasured face stays NaN and a top below ground is 0. Earlier releases give one shape per
+    building, as `load_release` reads it, as high as its average height.
+    """
+    path, present, n, crs = _open(year, zip_path)
+    if PARTS_ID not in present:
+        r = load_release(year, zip_path)
+        return MassingShapes(year, False, r.geoms, r.avg_height, r.avg_height, r.max_height, r.height_src)
+    faces, inv, top, ground, roof, highest = _read_parts(year, path, present, n, crs)
+    keep = ~shapely.is_empty(faces)  # an empty face has nothing to draw, as _clean drops an empty footprint
+    with np.errstate(invalid="ignore"):
+        height = np.maximum(top - ground[inv], 0)  # NaN stays NaN
+    avg, high = (roof - ground)[inv], (highest - ground)[inv]
+    return MassingShapes(year, True, faces[keep], height[keep], avg[keep], high[keep],
+                         np.full(int(keep.sum()), "", dtype=object))
 
 
 def compare(old: Release, new: Release, chunk: int = CHUNK) -> PairResult:
