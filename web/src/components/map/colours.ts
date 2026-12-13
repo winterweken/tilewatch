@@ -21,6 +21,9 @@ export function editionColour(edition: string | null | undefined, latest: string
   return mix('ramp-1', 'ramp-2', Math.round((100 * (top - y)) / (top - MID_ANCHOR)));
 }
 
+/** Tile colours by how much a release changed: none is grey, then cool to warm. Index 0 is "No changes". */
+export const CHANGE_BAND_COLOURS = ['var(--strong)', 'var(--ramp-0)', 'var(--ramp-1)', 'var(--ramp-3)'];
+
 export type Verdict = 'current' | 'unchanged' | 'stale' | 'unknown';
 
 const VERDICT_COLOUR: Record<Verdict, string> = {

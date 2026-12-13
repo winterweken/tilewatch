@@ -176,6 +176,9 @@ def test_summary_has_verdicts_and_pair_totals(conn, tmp_path):
     assert props["50G_NORTH3"]["skp"]["verdict"] == "stale"
     assert props["50G_NORTH3"]["skp"]["changes_since"] == {"added": 4, "reshaped": 0, "removed": 0}
     assert props["52K"]["skp"]["verdict"] == "current" and props["52K"]["skp"]["changes_since"] is None
+    # Footprint changes per release, for the map's "Changes" colouring: every compared release, zero included.
+    assert props["50G_NORTH3"]["changes"]["2023"] == 4 and props["50G_NORTH3"]["changes"]["2025"] == 0
+    assert set(props["52K"]["changes"]) == set(SEED_YEARS[1:]) and not any(props["52K"]["changes"].values())
     t = read(tmp_path / "tiles/50G_NORTH3.json")
     assert t["skp"]["verdict"]["status"] == "stale" and t["skp"]["verdict"]["since"]["src_relabel"] == 9
     assert len(t["pairs"]) == 8 and t["pairs"][0]["old"] == "2016" and t["pairs"][6]["added"] == 4

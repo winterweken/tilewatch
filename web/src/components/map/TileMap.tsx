@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ExpressionSpecification, LngLatBoundsLike, Map as MlMap, Marker, Popup,
 } from 'maplibre-gl';
-import { editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
-import { flatten } from './tiles';
+import { CHANGE_BAND_COLOURS, editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
+import { changeBands, flatten, type ChangeBand } from './tiles';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
 import {
-  BUILDING_TOKEN, buildingLines, heightExpr, MASSING_CLICK, MASSING_FULL, MASSING_MIN, massingAvailable, tileFillOpacity,
-  type MassingInfo,
+  buildingLines, CHANGE_CLASSES, CHANGE_LABEL, CHANGE_TOKEN, changePairs, heightExpr, MASSING_CLICK, MASSING_FULL, MASSING_MIN,
+  massingAvailable, massingColourExpr, tileFillOpacity, type MassingInfo,
 } from './massing';
 import TilePanel from './TilePanel';
 import {
@@ -19,17 +19,20 @@ import { staleNotice, staleSources, type Status } from '../../lib/events';
 import type { TileDetail } from './panel';
 
 type Format = 'skp' | 'dwg';
-type Mode = 'verdict' | 'edition';
+type Mode = 'verdict' | 'edition' | 'changes';
+interface PairTotal { old: string; new: string; added: number; reshaped: number; removed: number }
 export interface Summary {
   tiles: number; folder: number; latest_release: string;
   skp_by_edition: Record<string, number>; dwg_by_edition: Record<string, number>;
   skp_by_verdict: Record<Verdict, number>; dwg_by_verdict: Record<Verdict, number>;
+  /** City-wide footprint changes of each pair of consecutive releases; absent from a summary written before them. */
+  pairs?: PairTotal[];
 }
 interface Props { summary: Summary; basemapUrl: string | null; notice: string | null }
 
 const TORONTO: LngLatBoundsLike = [[-79.64, 43.58], [-79.11, 43.86]];
 const FORMAT_LABEL: Record<Format, string> = { skp: 'SketchUp', dwg: 'AutoCAD' };
-const MODE_LABEL: Record<Mode, string> = { verdict: 'Verdict', edition: 'Edition' };
+const MODE_LABEL: Record<Mode, string> = { verdict: 'Verdict', edition: 'Edition', changes: 'Changes' };
 
 type MapLib = typeof import('./maplib');
 
@@ -58,7 +61,14 @@ function firstViewCredits(basemap: boolean, dev: boolean): string[] {
 }
 
 function colourExpr(mode: Mode, format: Format, editions: string[], latest: string,
-  tokens: Record<string, string>): ExpressionSpecification {
+  tokens: Record<string, string>, year: string | null = null, bands: ChangeBand[] = []): ExpressionSpecification {
+  if (mode === 'changes') {
+    // Tiles by how many footprints the picked release changed in them; the band edges come from the data.
+    const colours = CHANGE_BAND_COLOURS.map((c) => resolveColour(c, tokens));
+    if (!year || bands.length < 2) return colours[0] as unknown as ExpressionSpecification;
+    return ['step', ['coalesce', ['get', `chg_${year}`], 0], colours[0],
+      ...bands.slice(1).flatMap((b, i) => [b.min, colours[i + 1]])] as ExpressionSpecification;
+  }
   const pairs = mode === 'verdict'
     ? VERDICTS.flatMap((v) => [v, resolveColour(verdictColour(v), tokens)])
     : editions.flatMap((e) => [e, resolveColour(editionColour(e, latest), tokens)]);
@@ -151,7 +161,18 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   const [mode, setMode] = useState<Mode>('verdict');
   const modeRef = useRef<Mode>('verdict');
   modeRef.current = mode;
+  // Once the reader picks a colouring, the map never picks one for them.
+  const modePicked = useRef(false);
   const latest = summary.latest_release;
+  // The pairs of consecutive releases, newest first, and the one the map shows the changes of.
+  const pairs = useMemo(() => [...(summary.pairs ?? [])].sort((a, b) => b.new.localeCompare(a.new)), [summary]);
+  const [changeYear, setChangeYear] = useState<string | null>(pairs[0]?.new ?? null);
+  const changeYearRef = useRef<string | null>(changeYear);
+  changeYearRef.current = changeYear;
+  const [tilesFc, setTilesFc] = useState<GeoJSON.FeatureCollection | null>(null);
+  const bands = useMemo(() => changeBands(tilesFc, changeYear), [tilesFc, changeYear]);
+  const bandsRef = useRef<ChangeBand[]>(bands);
+  bandsRef.current = bands;
   const [names, setNames] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<TileDetail | null>(null);
@@ -222,12 +243,26 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.addLayer({ id: 'massing', type: 'fill-extrusion', source: 'massing', 'source-layer': 'massing', minzoom: MASSING_MIN,
         paint: {
           'fill-extrusion-height': heightExpr(),
-          'fill-extrusion-color': resolveColour(`var(--${BUILDING_TOKEN})`, tokens),
+          'fill-extrusion-color': massingColourExpr(null, tokens),
           'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], MASSING_MIN, 0, MASSING_FULL, 0.9],
         } }, map.getLayer('dev-dots') ? 'dev-dots' : 'tile-line');
+      // What a release took away has no building to colour: its footprint is drawn on the ground, under the massing.
+      if (info.removed) {
+        map.addLayer({ id: 'massing-removed', type: 'fill', source: 'massing', 'source-layer': 'removed', minzoom: MASSING_MIN,
+          filter: ['==', ['get', 'year'], ''],
+          paint: { 'fill-color': tokens[CHANGE_TOKEN.removed], 'fill-outline-color': tokens[CHANGE_TOKEN.removed],
+            'fill-opacity': ['interpolate', ['linear'], ['zoom'], MASSING_MIN, 0, MASSING_FULL, 0.55] } }, 'massing');
+      }
     }
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
+    // Buildings take the colour of what the picked release did there, if this tile file knows about that release.
+    const year = changePairs(info).some((p) => p.new === changeYearRef.current) ? changeYearRef.current : null;
+    map.setPaintProperty('massing', 'fill-extrusion-color', massingColourExpr(year, readTokens()));
+    if (map.getLayer('massing-removed')) {
+      map.setLayoutProperty('massing-removed', 'visibility', on ? 'visible' : 'none');
+      map.setFilter('massing-removed', ['==', ['get', 'year'], year ?? '']);
+    }
     // Tile colours sit under the buildings: halve them from z14 up while the buildings are shown.
     setTileFill(map, dwellOnRef.current, on);
   }, []);
@@ -423,11 +458,13 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     map.once('style.load', async () => {
       const fc = flatten(await (await fetch('/data/tiles.geojson')).json());
       tilesRef.current = fc;
+      setTilesFc(fc);
       setNames(fc.features.map((f) => String(f.properties?.name)).sort());
       map.addSource('tiles', { type: 'geojson', data: fc });
       const labels = map.getLayer(ROAD_LABELS) ? ROAD_LABELS : undefined;
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
-        paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens),
+        paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens,
+          changeYearRef.current, changeBands(fc, changeYearRef.current)),
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } }, labels);
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
         paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } }, labels);
@@ -518,7 +555,15 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   useEffect(() => {
     if (mapRef.current) syncMassing(mapRef.current);
     if (!massingOn) { popupRef.current?.remove(); popupRef.current = null; }
-  }, [massingOn, syncMassing]);
+  }, [massingOn, changeYear, syncMassing]);
+
+  // When every file has the same verdict (a new folder: all current), that colouring says one thing 165 times. The
+  // map then opens on what the latest release changed, tile by tile, unless the reader has already chosen.
+  useEffect(() => {
+    if (modePicked.current || bands.length < 2) return;
+    const verdicts = Object.values(summary.skp_by_verdict).filter((n) => n > 0);
+    if (verdicts.length === 1) setMode('changes');
+  }, [bands, summary]);
 
   useEffect(() => {
     if (mapRef.current) syncDwell(mapRef.current);
@@ -535,8 +580,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map?.getLayer('tile-fill')) return;
-    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(mode, format, editions, latest, readTokens()));
-  }, [mode, format, editions, latest]);
+    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(mode, format, editions, latest, readTokens(), changeYear, bands));
+  }, [mode, format, editions, latest, changeYear, bands]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
@@ -557,6 +602,9 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   };
 
   const counts = byVerdict;
+  const pair = pairs.find((p) => p.new === changeYear) ?? null;
+  // A massing tile file built before the shapes carried their changes cannot colour by them.
+  const massingTagged = changePairs(massing).some((p) => p.new === changeYear);
   return (
     <div ref={shell} className="tw-map">
       <div ref={box} className="tw-map__canvas" role="region" aria-label="Map of the City's 3D Massing tiles" />
@@ -622,27 +670,61 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         ) : (
         <>
         <div className="tw-seg" role="group" aria-label="Colour tiles by">
-          {(['verdict', 'edition'] as Mode[]).map((m) => (
+          {(['verdict', 'edition', 'changes'] as Mode[]).filter((m) => m !== 'changes' || bands.length > 1).map((m) => (
             <button key={m} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={mode === m}
-              onClick={() => setMode(m)}>{MODE_LABEL[m]}</button>
+              onClick={() => { modePicked.current = true; setMode(m); }}>{MODE_LABEL[m]}</button>
           ))}
         </div>
-        <div className="tw-seg" role="group" aria-label="File format">
-          {(['skp', 'dwg'] as Format[]).map((f) => (
-            <button key={f} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={format === f}
-              onClick={() => setFormat(f)}>{FORMAT_LABEL[f]}</button>
-          ))}
-        </div>
-        <p className="tw-pane__kicker">
-          {mode === 'verdict' ? `${FORMAT_LABEL[format]} file against later releases` : `${FORMAT_LABEL[format]} file cut from`}
-        </p>
-        <ul className="tw-legend">
-          {legend.map((i) => (
-            <li key={i.key}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
-              <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
-          ))}
-        </ul>
+        {mode === 'changes' ? (
+          <>
+            <p className="tw-pane__kicker">Footprints changed per tile{pair ? `, ${pair.old} to ${pair.new}` : ''}</p>
+            <ul className="tw-legend">
+              {bands.map((b, i) => (
+                <li key={b.key}><span className="tw-swatch" style={{ background: CHANGE_BAND_COLOURS[i] }} aria-hidden="true" />
+                  <span>{b.label}</span><span className="tw-legend__n">{b.count}</span></li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <div className="tw-seg" role="group" aria-label="File format">
+              {(['skp', 'dwg'] as Format[]).map((f) => (
+                <button key={f} type="button" className="ndy-tag ndy-tag--compact ndy-tag--on-night" aria-pressed={format === f}
+                  onClick={() => setFormat(f)}>{FORMAT_LABEL[f]}</button>
+              ))}
+            </div>
+            <p className="tw-pane__kicker">
+              {mode === 'verdict' ? `${FORMAT_LABEL[format]} file against later releases` : `${FORMAT_LABEL[format]} file cut from`}
+            </p>
+            <ul className="tw-legend">
+              {legend.map((i) => (
+                <li key={i.key}><span className="tw-swatch" style={{ background: i.colour }} aria-hidden="true" />
+                  <span>{i.label}</span><span className="tw-legend__n">{i.count}</span></li>
+              ))}
+            </ul>
+          </>
+        )}
         </>
+        )}
+        {pairs.length > 0 && ((massing && massingOn && massingTagged) || mode === 'changes') && (
+          <>
+            <p className="tw-pane__kicker tw-legend__heading"><label htmlFor="tw-release">Changes between releases</label></p>
+            <select id="tw-release" className="tw-select" value={changeYear ?? ''}
+              onChange={(e) => setChangeYear(e.target.value || null)}>
+              {pairs.map((p) => <option key={p.new} value={p.new}>{p.old} to {p.new}</option>)}
+            </select>
+            {massing && massingOn && massingTagged && pair && (
+              <>
+                <ul className="tw-legend">
+                  {CHANGE_CLASSES.map((c) => (
+                    <li key={c}><span className="tw-swatch" style={{ background: `var(--${CHANGE_TOKEN[c]})` }} aria-hidden="true" />
+                      <span>{CHANGE_LABEL[c]}</span><span className="tw-legend__n">{pair[c].toLocaleString('en-CA')}</span></li>
+                  ))}
+                </ul>
+                <p className="tw-legend__unit">Buildings by what the {pair.new} release did there. Zoom in to see them.</p>
+              </>
+            )}
+          </>
         )}
         {dev && devOn && (
           <>

@@ -112,13 +112,14 @@ def test_builds_then_skips_same_sha(tmp_path):
     r1 = build_massing(conn, raw, out, NOW, run_fn=fake)
     assert r1.status == "built" and r1.year == "2025" and (out / "massing.pmtiles").exists()
     side = json.loads((out / "massing.json").read_text())
-    assert side == {"year": "2025", "sha256": "a", "version": 4, "buildings": 2,
-                    "faces": False, "built_at": "2026-12-03T09:00:00Z"}
-    assert "-l" in fake.argv and fake.argv[fake.argv.index("-l") + 1] == "massing"
+    assert side == {"year": "2025", "sha256": "a", "version": 5, "buildings": 2, "faces": False, "pairs": [],
+                    "changes": [], "removed": 0, "built_at": "2026-12-03T09:00:00Z"}
+    assert fake.argv[fake.argv.index("-L") + 1].startswith("massing:") and fake.argv.count("-L") == 1
     assert fake.argv[fake.argv.index("-o") + 1].endswith(".pmtiles")  # tippecanoe picks the format by extension
     assert "-Z14" in fake.argv and "-z16" in fake.argv  # no z13: those tiles were huge and drawn nearly transparent
     assert "--maximum-tile-bytes=100000" in fake.argv
-    assert fake.argv[fake.argv.index("-t") + 1] == str(Path(fake.argv[-1]).parent)  # scratch goes with the work folder
+    # scratch goes with the work folder
+    assert fake.argv[fake.argv.index("-t") + 1] == str(Path(fake.argv[-1].split(":", 1)[1]).parent)
     assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
     assert fake.calls == 1
 
@@ -129,7 +130,8 @@ def test_sidecar_says_whether_the_tiles_hold_faces(tmp_path):
     _zip_parts(tmp_path)
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "built"
     assert json.loads((out / "massing.json").read_text()) == {
-        "year": "2026", "sha256": "a", "version": 4, "buildings": 2, "faces": True, "built_at": "2026-12-03T09:00:00Z"}
+        "year": "2026", "sha256": "a", "version": 5, "buildings": 2, "faces": True, "pairs": [], "changes": [],
+        "removed": 0, "built_at": "2026-12-03T09:00:00Z"}
 
 
 def test_rebuilds_when_the_city_replaces_the_release(tmp_path):
@@ -270,7 +272,7 @@ def test_work_folder_is_in_the_state_dir_and_tippecanoe_scratch_follows(tmp_path
     build_massing(conn, raw, out, NOW, run_fn=fake)
     work = Path(fake.argv[fake.argv.index("-t") + 1])
     assert work.parent == raw.parent and work.parent != out
-    assert Path(fake.argv[-1]).parent == work
+    assert Path(fake.argv[-1].split(":", 1)[1]).parent == work
     assert not work.exists()  # cleaned up
     assert not list(out.glob("massing-*"))
     assert Path(fake.argv[fake.argv.index("-o") + 1]).parent == out  # same filesystem as the final file
@@ -320,3 +322,69 @@ def test_shapes_are_released_before_tippecanoe_runs(tmp_path, monkeypatch):
 
     assert build_massing(conn, raw, out, NOW, run_fn=Check()).status == "built"
     assert alive == [False]  # the shape set must not be held in memory while tippecanoe runs
+
+
+def _pair(conn, old, new, changes, method=None, new_sha="a", at="2026-12-03T08:00:00Z"):
+    """A stored comparison old → new with its changed footprints; `old` is added as a release if it is not there."""
+    conn.execute("INSERT OR IGNORE INTO releases (year, published, resource_id, url, ckan_last_modified, size, listed, "
+                 "first_seen, file_sha256) VALUES (?,?,'r','u','x',1,1,'x','o')", (old, f"{old}-12-01"))
+    conn.execute("INSERT INTO pairs (old, new, method, old_sha256, new_sha256, tiles_hash, computed_at) "
+                 "VALUES (?,?,?,?,?,?,?)", (old, new, method or massing_tiles.METHOD_VERSION, "o", new_sha, "t", at))
+    conn.executemany("INSERT INTO pair_changes VALUES (?,?,?,?)",
+                     [(old, new, cls, shapely.to_wkb(g)) for cls, g in changes])
+
+
+class Keep(Fake):
+    """A fake tippecanoe that keeps what each layer's file held (the work folder is gone after the build)."""
+
+    def __call__(self, cmd, **kw):
+        self.lines = {}
+        for i, a in enumerate(cmd):
+            if a == "-L":
+                name, path = cmd[i + 1].split(":", 1)
+                self.lines[name] = [json.loads(line) for line in Path(path).read_text().splitlines()]
+        return super().__call__(cmd, **kw)
+
+
+def test_shapes_say_which_releases_changed_them(tmp_path):
+    conn, raw, out = _setup(tmp_path)  # 2025: two 10 m squares, at X0 and X0 + 20
+    first, second = box(X0, Y0, X0 + 10, Y0 + 10), box(X0 + 20, Y0, X0 + 30, Y0 + 10)
+    gone = box(X0 + 100, Y0, X0 + 110, Y0 + 10)
+    conn.execute("INSERT INTO releases (year, published, resource_id, url, ckan_last_modified, size, listed, first_seen, "
+                 "file_sha256) VALUES ('2023','2023-12-08','r','u','x',1,1,'x','o')")
+    _pair(conn, "2022", "2023", [("added", first)], new_sha="o")
+    _pair(conn, "2023", "2025", [("reshaped", first), ("removed", gone)])
+    fake = Keep()
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"
+    a, b = fake.lines["massing"]
+    assert a["properties"]["ch"] == "2023a,2025r"      # oldest first
+    assert "ch" not in b["properties"]                 # nothing changed where the second one stands
+    [r] = fake.lines["removed"]
+    assert r["properties"] == {"year": "2025"}
+    lon, lat = r["geometry"]["coordinates"][0][0]
+    assert -79.5 < lon < -79.3 and 43.6 < lat < 43.7
+    side = json.loads((out / "massing.json").read_text())
+    assert side["changes"] == [{"old": "2022", "new": "2023"}, {"old": "2023", "new": "2025"}] and side["removed"] == 1
+    assert second.area  # (the untouched square)
+
+
+def test_a_pair_from_an_older_method_or_file_is_not_used(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    first = box(X0, Y0, X0 + 10, Y0 + 10)
+    _pair(conn, "2022", "2025", [("added", first)], method=massing_tiles.METHOD_VERSION - 1)
+    fake = Keep()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    assert all("ch" not in f["properties"] for f in fake.lines["massing"]) and "removed" not in fake.lines
+    assert json.loads((out / "massing.json").read_text())["changes"] == []
+
+
+def test_rebuilds_when_a_comparison_is_computed(tmp_path):
+    conn, raw, out = _setup(tmp_path)
+    fake = Fake()
+    build_massing(conn, raw, out, NOW, run_fn=fake)
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
+    _pair(conn, "2023", "2025", [("added", box(X0, Y0, X0 + 10, Y0 + 10))])
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"       # a new pair
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "unchanged"
+    conn.execute("UPDATE pairs SET computed_at='2026-12-04T08:00:00Z'")
+    assert build_massing(conn, raw, out, NOW, run_fn=fake).status == "built"       # the pair was recomputed

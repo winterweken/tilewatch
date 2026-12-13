@@ -135,7 +135,10 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         features.append({"type": "Feature", "geometry": t.outline,
                          "properties": {"name": name, "folder": folder, "skp": skp, "dwg": dwg,
                                         "event_count": len(events), "coming": coming,
-                                        "built": built}})
+                                        "built": built,
+                                        # Footprints added, reshaped or removed in the tile, by the release that did it.
+                                        "changes": {b: sum(c[k] for k in FOOTPRINT)
+                                                    for (_, b), c in sorted(tile_pairs.items())}}})
         _write(out_dir / "tiles" / f"{name}.json",
                {"name": name, "folder": folder,
                 "skp": {**skp, "history": skp_hist, "verdict": skp_verdict},
