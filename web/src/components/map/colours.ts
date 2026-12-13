@@ -24,13 +24,14 @@ export function editionColour(edition: string | null | undefined, latest: string
 /** Tile colours by how much a release changed: none is grey, then cool to warm. Index 0 is "No changes". */
 export const CHANGE_BAND_COLOURS = ['var(--strong)', 'var(--ramp-0)', 'var(--ramp-1)', 'var(--ramp-3)'];
 
-export type Verdict = 'current' | 'unchanged' | 'stale' | 'unknown';
+export type Verdict = 'current' | 'unchanged' | 'redrawn' | 'stale' | 'unknown';
 
 const VERDICT_COLOUR: Record<Verdict, string> = {
-  current: 'var(--ramp-2)', unchanged: 'var(--ramp-1)', stale: 'var(--ramp-3)', unknown: 'var(--strong)',
+  current: 'var(--ramp-2)', unchanged: 'var(--ramp-1)', redrawn: 'var(--ramp-0)', stale: 'var(--ramp-3)', unknown: 'var(--strong)',
 };
 
-/** Tile colours by verdict. Only stale takes a warm step; "old, unchanged" stays cool so it never reads as a warning. */
+/** Tile colours by verdict. Only stale takes a warm step; "old, unchanged" and "old, redrawn since" stay cool so
+ *  neither reads as a warning. */
 export function verdictColour(v: Verdict | null | undefined): string {
   return (v && VERDICT_COLOUR[v]) || 'var(--strong)';
 }

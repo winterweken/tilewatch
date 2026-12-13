@@ -15,9 +15,9 @@ export function legendItems(byEdition: Record<string, number>, latest: string): 
     }));
 }
 
-export const VERDICTS: Verdict[] = ['current', 'unchanged', 'stale', 'unknown'];
+export const VERDICTS: Verdict[] = ['current', 'unchanged', 'redrawn', 'stale', 'unknown'];
 export const VERDICT_LABEL: Record<Verdict, string> = {
-  current: 'Current', unchanged: 'Old, unchanged', stale: 'Stale', unknown: 'Not known yet',
+  current: 'Current', unchanged: 'Old, unchanged', redrawn: 'Old, redrawn since', stale: 'Stale', unknown: 'Not known yet',
 };
 
 export function verdictLegend(byVerdict: Record<Verdict, number>): LegendItem[] {

@@ -4,7 +4,8 @@ import { SITE } from '../lib/site';
 import ReleaseChart from '../components/ReleaseChart.astro';
 import { loadJson, loadOptionalJson } from '../lib/data';
 import type { DevInfo } from '../components/map/developments';
-type Pair = { old: string; new: string; added: number; reshaped: number; removed: number };
+type Pair = { old: string; new: string; added: number; reshaped: number; removed: number;
+  redrawn?: boolean; redrawn_share?: number | null };
 const summary = loadJson<{ tiles: number; folder: number; generated_at: string; latest_release?: string; pairs?: Pair[] }>(
   'summary.json');
 const dev = loadOptionalJson<DevInfo>('developments.json');
@@ -13,6 +14,9 @@ const GROUP_LABEL: Record<string, string> = {
   under_review: 'Under review', approved: 'Approved', appealed: 'Appealed', left_out: 'Not shown',
 };
 const fmt = (n: number) => n.toLocaleString('en-CA');
+// The pairs the pipeline marked as city-wide re-traces, with the share of older footprints that marked them.
+const redrawn = (summary.pairs ?? []).filter((p) => p.redrawn);
+const pct = (v?: number | null) => (v == null ? 'share not known' : `${Math.round(v * 100)}%`);
 ---
 <BaseLayout title="Methods" description="How Tilewatch reads the City's tile files.">
   <article class="ndy-prose tw-prose">
@@ -61,7 +65,8 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
     <ul>
       <li><strong>Current</strong>: cut from the latest release{summary.latest_release ? ` (${summary.latest_release})` : ''}.</li>
       <li><strong>Old, unchanged</strong>: cut from an older release, and no footprint in the tile changed in any release since.</li>
-      <li><strong>Stale</strong>: footprints in the tile were added, reshaped or removed in a release after the file's own.</li>
+      <li><strong>Old, redrawn since</strong>: no footprint in the tile changed in an ordinary release since, but the City re-traced the city in a later one, so footprints cannot say what was built. It never reads as unchanged.</li>
+      <li><strong>Stale</strong>: footprints in the tile were added, reshaped or removed in an ordinary release after the file's own.</li>
       <li><strong>Not known yet</strong>: a comparison it needs hasn't run, or the file has no date. It never reads as unchanged.</li>
     </ul>
     <p>
@@ -69,9 +74,22 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       unchanged footprint, a height-source label that changed, a ground or sea-level elevation set to zero. An old date
       alone never makes a file stale.
     </p>
+    <h3>When the City redraws everything</h3>
     <p>
-      The check runs back to each file's own release, which for most SketchUp files is 2021. That is why more tiles read
-      stale here than the four in the post, which compared 2023 with 2025 only.
+      Some releases re-trace the city rather than update it. Nearly every footprint then counts as reshaped, added or
+      removed although little was built, and the size of a change does not tell the two apart. So a release pair is
+      treated as a <em>re-trace</em> when more than 5% of the older release's footprints were reshaped or removed across
+      the city. An ordinary pair changes between 0.01% and 0.3%.{redrawn.length > 0 && <> Today that is{' '}
+      {redrawn.map((p, i) => <>{i > 0 && (i === redrawn.length - 1 ? ' and ' : ', ')}{p.old}→{p.new} ({pct(p.redrawn_share)})</>)}.</>}
+    </p>
+    <p>
+      A re-trace alone never makes a file stale, and its counts are left out of a file's changes since. A file that
+      has only a re-trace between it and the latest release reads <em>old, redrawn since</em>. The map's building
+      colours and its Changes colouring still show a re-trace as the release drew it.
+    </p>
+    <p>
+      The check runs back to each file's own release. The post behind this site compared 2023 with 2025 only, which is
+      why it counted four stale tiles; here every release since the file's own is checked.
     </p>
     {summary.pairs && summary.pairs.length > 0 && (
       <ReleaseChart pairs={summary.pairs} caption="Footprints added, reshaped and removed across the city, release by release" />

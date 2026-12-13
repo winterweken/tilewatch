@@ -625,7 +625,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         <h1 className="tw-pane__title">{summary.tiles} tiles in the “{summary.folder}” folder</h1>
         <p className="tw-pane__text tw-pane__counts">
           {summary.tiles} tiles · {FORMAT_LABEL[format]}: {counts.current} current · {counts.unchanged} old, unchanged
-          · {counts.stale} stale{counts.unknown ? ` · ${counts.unknown} not known yet` : ''}
+          {counts.redrawn ? ` · ${counts.redrawn} old, redrawn since` : ''} · {counts.stale} stale{counts.unknown ? ` · ${counts.unknown} not known yet` : ''}
         </p>
         <p className="tw-pane__text">
           Stale means footprints changed after the release the file was cut from. The folder name is not the file's age.
