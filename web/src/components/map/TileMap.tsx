@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type {
   ExpressionSpecification, LngLatBoundsLike, Map as MlMap, Marker, Popup,
 } from 'maplibre-gl';
 import { CHANGE_BAND_COLOURS, editionColour, readTokens, resolveColour, verdictColour, type Verdict } from './colours';
-import { changeBands, flatten, type ChangeBand } from './tiles';
+import { changeBands, changeCountExpr, flatten, type ChangeBand } from './tiles';
 import { legendItems, VERDICTS, verdictLegend } from './legend';
 import {
   buildingLines, CHANGE_CLASSES, CHANGE_LABEL, CHANGE_TOKEN, changePairs, heightExpr, MASSING_CLICK, MASSING_FULL, MASSING_MIN,
-  massingAvailable, massingColourExpr, tileFillOpacity, type MassingInfo,
+  massingAvailable, massingColourExpr, rangeYears, releaseStops, tileFillOpacity, type MassingInfo,
 } from './massing';
 import TilePanel from './TilePanel';
 import {
@@ -61,12 +61,12 @@ function firstViewCredits(basemap: boolean, dev: boolean): string[] {
 }
 
 function colourExpr(mode: Mode, format: Format, editions: string[], latest: string,
-  tokens: Record<string, string>, year: string | null = null, bands: ChangeBand[] = []): ExpressionSpecification {
+  tokens: Record<string, string>, years: string[] = [], bands: ChangeBand[] = []): ExpressionSpecification {
   if (mode === 'changes') {
-    // Tiles by how many footprints the picked release changed in them; the band edges come from the data.
+    // Tiles by how many footprints the picked releases changed in them; the band edges come from the data.
     const colours = CHANGE_BAND_COLOURS.map((c) => resolveColour(c, tokens));
-    if (!year || bands.length < 2) return colours[0] as unknown as ExpressionSpecification;
-    return ['step', ['coalesce', ['get', `chg_${year}`], 0], colours[0],
+    if (!years.length || bands.length < 2) return colours[0] as unknown as ExpressionSpecification;
+    return ['step', changeCountExpr(years), colours[0],
       ...bands.slice(1).flatMap((b, i) => [b.min, colours[i + 1]])] as ExpressionSpecification;
   }
   const pairs = mode === 'verdict'
@@ -164,13 +164,16 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   // Once the reader picks a colouring, the map never picks one for them.
   const modePicked = useRef(false);
   const latest = summary.latest_release;
-  // The pairs of consecutive releases, newest first, and the one the map shows the changes of.
+  // The pairs of consecutive releases, newest first, and the range of releases the map shows the changes over: every
+  // comparison from the first release to the last is taken together. It opens on the newest pair alone.
   const pairs = useMemo(() => [...(summary.pairs ?? [])].sort((a, b) => b.new.localeCompare(a.new)), [summary]);
-  const [changeYear, setChangeYear] = useState<string | null>(pairs[0]?.new ?? null);
-  const changeYearRef = useRef<string | null>(changeYear);
-  changeYearRef.current = changeYear;
+  const stops = useMemo(() => releaseStops(pairs), [pairs]);
+  const [range, setRange] = useState<[number, number]>([Math.max(0, stops.length - 2), Math.max(0, stops.length - 1)]);
+  const changeYears = useMemo(() => rangeYears(pairs, stops[range[0]] ?? null, stops[range[1]] ?? null), [pairs, stops, range]);
+  const changeYearsRef = useRef<string[]>(changeYears);
+  changeYearsRef.current = changeYears;
   const [tilesFc, setTilesFc] = useState<GeoJSON.FeatureCollection | null>(null);
-  const bands = useMemo(() => changeBands(tilesFc, changeYear), [tilesFc, changeYear]);
+  const bands = useMemo(() => changeBands(tilesFc, changeYears), [tilesFc, changeYears]);
   const bandsRef = useRef<ChangeBand[]>(bands);
   bandsRef.current = bands;
   const [names, setNames] = useState<string[]>([]);
@@ -256,12 +259,13 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
     }
     const on = massingOnRef.current;
     map.setLayoutProperty('massing', 'visibility', on ? 'visible' : 'none');
-    // Buildings take the colour of what the picked release did there, if this tile file knows about that release.
-    const year = changePairs(info).some((p) => p.new === changeYearRef.current) ? changeYearRef.current : null;
-    map.setPaintProperty('massing', 'fill-extrusion-color', massingColourExpr(year, readTokens()));
+    // Buildings take the colour of what the picked releases did there, for the releases this tile file knows about.
+    const known = new Set(changePairs(info).map((p) => p.new));
+    const years = changeYearsRef.current.filter((y) => known.has(y));
+    map.setPaintProperty('massing', 'fill-extrusion-color', massingColourExpr(years, readTokens()));
     if (map.getLayer('massing-removed')) {
       map.setLayoutProperty('massing-removed', 'visibility', on ? 'visible' : 'none');
-      map.setFilter('massing-removed', ['==', ['get', 'year'], year ?? '']);
+      map.setFilter('massing-removed', ['in', ['get', 'year'], ['literal', years]]);
     }
     // Tile colours sit under the buildings: halve them from z14 up while the buildings are shown.
     setTileFill(map, dwellOnRef.current, on);
@@ -464,7 +468,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       const labels = map.getLayer(ROAD_LABELS) ? ROAD_LABELS : undefined;
       map.addLayer({ id: 'tile-fill', type: 'fill', source: 'tiles',
         paint: { 'fill-color': colourExpr(modeRef.current, formatRef.current, editions, latest, tokens,
-          changeYearRef.current, changeBands(fc, changeYearRef.current)),
+          changeYearsRef.current, changeBands(fc, changeYearsRef.current)),
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22] } }, labels);
       map.addLayer({ id: 'tile-line', type: 'line', source: 'tiles',
         paint: { 'line-color': tokens['on-night-3'], 'line-width': 0.8 } }, labels);
@@ -555,7 +559,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   useEffect(() => {
     if (mapRef.current) syncMassing(mapRef.current);
     if (!massingOn) { popupRef.current?.remove(); popupRef.current = null; }
-  }, [massingOn, changeYear, syncMassing]);
+  }, [massingOn, changeYears, syncMassing]);
 
   // When every file has the same verdict (a new folder: all current), that colouring says one thing 165 times. The
   // map then opens on what the latest release changed, tile by tile, unless the reader has already chosen.
@@ -580,8 +584,8 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map?.getLayer('tile-fill')) return;
-    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(mode, format, editions, latest, readTokens(), changeYear, bands));
-  }, [mode, format, editions, latest, changeYear, bands]);
+    map.setPaintProperty('tile-fill', 'fill-color', colourExpr(mode, format, editions, latest, readTokens(), changeYears, bands));
+  }, [mode, format, editions, latest, changeYears, bands]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
@@ -602,9 +606,17 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
   };
 
   const counts = byVerdict;
-  const pair = pairs.find((p) => p.new === changeYear) ?? null;
+  const from = stops[range[0]] ?? null;
+  const to = stops[range[1]] ?? null;
+  // City-wide totals over the range: each comparison's counts added up, so a building one release added and a later
+  // one reshaped is counted in both.
+  const inRange = pairs.filter((p) => changeYears.includes(p.new));
+  const total = inRange.length ? {
+    added: inRange.reduce((s, p) => s + p.added, 0), reshaped: inRange.reduce((s, p) => s + p.reshaped, 0),
+    removed: inRange.reduce((s, p) => s + p.removed, 0) } : null;
   // A massing tile file built before the shapes carried their changes cannot colour by them.
-  const massingTagged = changePairs(massing).some((p) => p.new === changeYear);
+  const massingTagged = changePairs(massing).some((p) => changeYears.includes(p.new));
+  const last = stops.length - 1;
   return (
     <div ref={shell} className="tw-map">
       <div ref={box} className="tw-map__canvas" role="region" aria-label="Map of the City's 3D Massing tiles" />
@@ -658,20 +670,28 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         <div id="tw-legend-body" className="tw-legend-body">
         {pairs.length > 0 && ((massing && massingOn && massingTagged) || mode === 'changes') && (
           <>
-            <p className="tw-pane__kicker"><label htmlFor="tw-release">Changes between releases</label></p>
-            <select id="tw-release" className="tw-select" value={changeYear ?? ''}
-              onChange={(e) => setChangeYear(e.target.value || null)}>
-              {pairs.map((p) => <option key={p.new} value={p.new}>{p.old} to {p.new}</option>)}
-            </select>
-            {massing && massingOn && massingTagged && pair && (
+            <p className="tw-pane__kicker">Changes between releases</p>
+            <p className="tw-range__value" aria-live="polite">{from} to {to}</p>
+            <div className="tw-range" style={{ '--tw-from': `${(range[0] / last) * 100}%`, '--tw-to': `${(range[1] / last) * 100}%` } as CSSProperties}>
+              <input id="tw-from" type="range" min={0} max={last} step={1} value={range[0]} aria-label="Compare from release"
+                aria-valuetext={from ?? ''} onChange={(e) => setRange(([, b]) => [Math.min(Number(e.target.value), b - 1), b])} />
+              <input id="tw-to" type="range" min={0} max={last} step={1} value={range[1]} aria-label="Compare to release"
+                aria-valuetext={to ?? ''} onChange={(e) => setRange(([a]) => [a, Math.max(Number(e.target.value), a + 1)])} />
+            </div>
+            <div className="tw-range__ends" aria-hidden="true"><span>{stops[0]}</span><span>{stops[last]}</span></div>
+            {massing && massingOn && massingTagged && total && (
               <>
                 <ul className="tw-legend">
                   {CHANGE_CLASSES.map((c) => (
                     <li key={c}><span className="tw-swatch" style={{ background: `var(--${CHANGE_TOKEN[c]})` }} aria-hidden="true" />
-                      <span>{CHANGE_LABEL[c]}</span><span className="tw-legend__n">{pair[c].toLocaleString('en-CA')}</span></li>
+                      <span>{CHANGE_LABEL[c]}</span><span className="tw-legend__n">{total[c].toLocaleString('en-CA')}</span></li>
                   ))}
                 </ul>
-                <p className="tw-legend__unit">Buildings by what the {pair.new} release did there. Zoom in to see them.</p>
+                <p className="tw-legend__unit">
+                  {inRange.length > 1
+                    ? `Buildings by what the releases after ${from}, up to ${to}, did there. Counts add up each release's changes. Zoom in to see them.`
+                    : `Buildings by what the ${to} release did there. Zoom in to see them.`}
+                </p>
               </>
             )}
           </>
@@ -697,7 +717,7 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         </div>
         {mode === 'changes' ? (
           <>
-            <p className="tw-pane__kicker">Footprints changed per tile{pair ? `, ${pair.old} to ${pair.new}` : ''}</p>
+            <p className="tw-pane__kicker">Footprints changed per tile{from && to ? `, ${from} to ${to}` : ''}</p>
             <ul className="tw-legend">
               {bands.map((b, i) => (
                 <li key={b.key}><span className="tw-swatch" style={{ background: CHANGE_BAND_COLOURS[i] }} aria-hidden="true" />

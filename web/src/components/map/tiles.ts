@@ -31,11 +31,17 @@ const nice = (v: number): number => {
   const p = 10 ** Math.floor(Math.log10(v));
   return Math.round(v / (p / 2)) * (p / 2);
 };
-export function changeBands(fc: GeoJSON.FeatureCollection | null, year: string | null): ChangeBand[] {
-  if (!fc || !year) return [];
-  const key = `chg_${year}`;
-  if (!fc.features.some((f) => typeof f.properties?.[key] === 'number')) return [];
-  const all = fc.features.map((f) => count(f.properties?.[key]));
+/** A tile's footprint changes over the given releases, as a MapLibre expression over its chg_<year> properties. */
+export function changeCountExpr(years: string[]): unknown {
+  const get = (y: string) => ['coalesce', ['get', `chg_${y}`], 0];
+  return years.length === 1 ? get(years[0]) : ['+', ...years.map(get)];
+}
+export function changeBands(fc: GeoJSON.FeatureCollection | null, year: string | string[] | null): ChangeBand[] {
+  const keys = (typeof year === 'string' ? [year] : year ?? []).map((y) => `chg_${y}`);
+  if (!fc || !keys.length) return [];
+  if (!fc.features.some((f) => keys.some((k) => typeof f.properties?.[k] === 'number'))) return [];
+  // Over several releases a tile's count is the sum of each release's changes in it.
+  const all = fc.features.map((f) => keys.reduce((s, k) => s + count(f.properties?.[k]), 0));
   const some = all.filter((n) => n > 0).sort((a, b) => a - b);
   const mid = some.length ? nice(some[Math.floor(some.length / 2)]) : 1;
   const top = Math.max(mid + 1, some.length ? nice(some[Math.floor(some.length * 0.9)]) : 2);
