@@ -308,3 +308,25 @@ def test_parts_layout_reads_in_batches(tmp_path, monkeypatch):
     r = c.load_release("2026", _zip_parts(tmp_path, faces, ids=[1, 2, 1, 3, 2], base=[100] * 5, height=[3] * 5))
     assert len(r.geoms) == 3
     assert shapely.area(r.geoms).tolist() == pytest.approx([50, 50, 25])
+
+
+def test_parts_layout_keeps_missing_heights_unknown(tmp_path):
+    from tilewatch.compare import load_release
+
+    faces = [
+        _flat(0, 0, 10, 10, 110), _wall(0, 0, 10, 0, 100, 110),  # building 1: a wall with no base must not set ground 0
+        _flat(50, 0, 60, 10, 105),  # building 2: no measurements at all
+    ]
+    r = load_release("2026", _zip_parts(tmp_path, faces, ids=[1, 1, 2], base=[100, np.nan, np.nan],
+                                        height=[10, 10, np.nan]))
+    assert len(r.geoms) == 2
+    assert (r.surf_elev[0], r.height_msl[0], r.avg_height[0], r.max_height[0]) == pytest.approx((100, 110, 10, 10))
+    assert np.isnan([r.surf_elev[1], r.height_msl[1], r.avg_height[1], r.max_height[1]]).all()
+
+
+def test_parts_layout_with_only_walls_is_an_empty_release(tmp_path):
+    from tilewatch.compare import load_release
+
+    r = load_release("2026", _zip_parts(tmp_path, [_wall(0, 0, 10, 0, 100, 110), _wall(20, 0, 30, 0, 100, 110)],
+                                        ids=[1, 2], base=[100, 100], height=[10, 10]))
+    assert len(r.geoms) == 0 and len(r.avg_height) == 0

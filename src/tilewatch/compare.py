@@ -147,8 +147,8 @@ def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Re
                                                     force_2d=True, skip_features=skip, max_features=PARTS_BATCH)
         data = dict(zip(meta["fields"], fields, strict=True))
         bid = np.asarray(data[PARTS_ID]).astype(np.int64)
-        base = np.nan_to_num(np.asarray(data[PARTS_BASE], dtype=float))
-        top = base + np.nan_to_num(np.asarray(data[PARTS_HEIGHT], dtype=float))
+        base = np.asarray(data[PARTS_BASE], dtype=float)  # a missing value stays NaN, never a real zero
+        top = base + np.asarray(data[PARTS_HEIGHT], dtype=float)
         geoms = shapely.from_wkb(wkb, on_invalid="ignore")
         if crs == "EPSG:4326":
             geoms = shapely.transform(geoms, _to_mercator)
@@ -169,26 +169,36 @@ def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Re
 
     buildings, inv = np.unique(face_ids, return_inverse=True)  # only buildings with footprint
     k = len(buildings)
+    if k == 0:
+        nan = np.full(0, np.nan)
+        return _clean(year, np.empty(0, dtype=object), {"avg_height": nan, "max_height": nan, "surf_elev": nan,
+                                                        "height_msl": nan, "height_src": np.full(0, "", dtype=object)})
+    # Heights use only the measurements a face has; a building with none keeps NaN, like the footprint layout.
     face_area = area[area > 0]
     face_top = top[area > 0]
-    weight = np.bincount(inv, weights=face_area, minlength=k)
-    roof = np.bincount(inv, weights=face_top * face_area, minlength=k) / np.where(weight > 0, weight, 1)
+    known = np.isfinite(face_top)
+    weight = np.bincount(inv[known], weights=face_area[known], minlength=k)
+    roof = np.bincount(inv[known], weights=face_top[known] * face_area[known], minlength=k)
+    roof = np.divide(roof, weight, out=np.full(k, np.nan), where=weight > 0)
     # Ground and highest point count every part of the building, walls included.
     where = np.searchsorted(buildings, bid)
     on = (where < k) & (buildings[np.minimum(where, k - 1)] == bid)
     ground = np.full(k, np.inf)
-    np.minimum.at(ground, where[on], base[on])
+    has_base = on & np.isfinite(base)
+    np.minimum.at(ground, where[has_base], base[has_base])
+    ground[np.isinf(ground)] = np.nan
     highest = np.full(k, -np.inf)
-    np.maximum.at(highest, where[on], top[on])
+    has_top = on & np.isfinite(top)
+    np.maximum.at(highest, where[has_top], top[has_top])
+    highest[np.isinf(highest)] = np.nan
 
     footprints = np.empty(k, dtype=object)
-    if k:
-        order = np.argsort(inv, kind="stable")
-        starts = np.flatnonzero(np.r_[True, np.diff(inv[order]) != 0])
-        ends = np.r_[starts[1:], len(order)]
-        for b, (s, e) in enumerate(zip(starts, ends, strict=True)):
-            group = faces[order[s:e]]
-            footprints[b] = group[0] if e - s == 1 else _union(group)
+    order = np.argsort(inv, kind="stable")
+    starts = np.flatnonzero(np.r_[True, np.diff(inv[order]) != 0])
+    ends = np.r_[starts[1:], len(order)]
+    for b, (s, e) in enumerate(zip(starts, ends, strict=True)):
+        group = faces[order[s:e]]
+        footprints[b] = group[0] if e - s == 1 else _union(group)
     attrs = {"avg_height": roof - ground, "max_height": highest - ground, "surf_elev": ground, "height_msl": roof,
              "height_src": np.full(k, "", dtype=object)}
     return _clean(year, footprints, attrs)
