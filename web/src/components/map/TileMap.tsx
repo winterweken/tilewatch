@@ -656,6 +656,26 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           {legendOpen ? 'Hide legend' : 'Legend'}
         </button>
         <div id="tw-legend-body" className="tw-legend-body">
+        {pairs.length > 0 && ((massing && massingOn && massingTagged) || mode === 'changes') && (
+          <>
+            <p className="tw-pane__kicker"><label htmlFor="tw-release">Changes between releases</label></p>
+            <select id="tw-release" className="tw-select" value={changeYear ?? ''}
+              onChange={(e) => setChangeYear(e.target.value || null)}>
+              {pairs.map((p) => <option key={p.new} value={p.new}>{p.old} to {p.new}</option>)}
+            </select>
+            {massing && massingOn && massingTagged && pair && (
+              <>
+                <ul className="tw-legend">
+                  {CHANGE_CLASSES.map((c) => (
+                    <li key={c}><span className="tw-swatch" style={{ background: `var(--${CHANGE_TOKEN[c]})` }} aria-hidden="true" />
+                      <span>{CHANGE_LABEL[c]}</span><span className="tw-legend__n">{pair[c].toLocaleString('en-CA')}</span></li>
+                  ))}
+                </ul>
+                <p className="tw-legend__unit">Buildings by what the {pair.new} release did there. Zoom in to see them.</p>
+              </>
+            )}
+          </>
+        )}
         {dwell && dwellOn ? (
           <>
             <p className="tw-pane__kicker">Average dwelling value, 2021</p>
@@ -705,26 +725,6 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
           </>
         )}
         </>
-        )}
-        {pairs.length > 0 && ((massing && massingOn && massingTagged) || mode === 'changes') && (
-          <>
-            <p className="tw-pane__kicker tw-legend__heading"><label htmlFor="tw-release">Changes between releases</label></p>
-            <select id="tw-release" className="tw-select" value={changeYear ?? ''}
-              onChange={(e) => setChangeYear(e.target.value || null)}>
-              {pairs.map((p) => <option key={p.new} value={p.new}>{p.old} to {p.new}</option>)}
-            </select>
-            {massing && massingOn && massingTagged && pair && (
-              <>
-                <ul className="tw-legend">
-                  {CHANGE_CLASSES.map((c) => (
-                    <li key={c}><span className="tw-swatch" style={{ background: `var(--${CHANGE_TOKEN[c]})` }} aria-hidden="true" />
-                      <span>{CHANGE_LABEL[c]}</span><span className="tw-legend__n">{pair[c].toLocaleString('en-CA')}</span></li>
-                  ))}
-                </ul>
-                <p className="tw-legend__unit">Buildings by what the {pair.new} release did there. Zoom in to see them.</p>
-              </>
-            )}
-          </>
         )}
         {dev && devOn && (
           <>
