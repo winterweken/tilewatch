@@ -244,14 +244,14 @@ def load_shapes(year: str, zip_path: Path) -> MassingShapes:
     path, present, n, crs = _open(year, zip_path)
     if PARTS_ID not in present:
         r = load_release(year, zip_path)
-        return MassingShapes(year, False, r.geoms, r.avg_height, r.avg_height, r.max_height, r.height_src)
+        with np.errstate(invalid="ignore"):
+            height = np.maximum(r.avg_height, 0)  # NaN stays NaN
+        return MassingShapes(year, False, r.geoms, height, r.avg_height, r.max_height, r.height_src)
     faces, inv, top, ground, roof, highest = _read_parts(year, path, present, n, crs)
-    keep = ~shapely.is_empty(faces)  # an empty face has nothing to draw, as _clean drops an empty footprint
     with np.errstate(invalid="ignore"):
         height = np.maximum(top - ground[inv], 0)  # NaN stays NaN
     avg, high = (roof - ground)[inv], (highest - ground)[inv]
-    return MassingShapes(year, True, faces[keep], height[keep], avg[keep], high[keep],
-                         np.full(int(keep.sum()), "", dtype=object))
+    return MassingShapes(year, True, faces, height, avg, high, np.full(len(faces), "", dtype=object))
 
 
 def compare(old: Release, new: Release, chunk: int = CHUNK) -> PairResult:

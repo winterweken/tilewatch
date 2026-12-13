@@ -1,6 +1,8 @@
+import gc
 import json
 import os
 import subprocess
+import weakref
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +60,7 @@ def test_missing_height_is_null(tmp_path):
     z = _zip(tmp_path, avg=(float("nan"),), mx=(5.0,))
     f = next(features(load_shapes("2025", z)))
     assert f["properties"]["avg_height"] is None and f["properties"]["max_height"] == 5.0
+    assert f["properties"]["height"] is None
 
 
 class Fake:
@@ -294,3 +297,26 @@ def test_stale_leftovers_are_removed_even_when_unchanged(tmp_path):
     (out / "massing.tmp.pmtiles").write_bytes(b"x")
     assert build_massing(conn, raw, out, NOW, run_fn=Fake()).status == "unchanged"
     assert not (out / "massing-old").exists() and not (out / "massing.tmp.pmtiles").exists()
+
+
+def test_shapes_are_released_before_tippecanoe_runs(tmp_path, monkeypatch):
+    conn, raw, out = _setup(tmp_path)
+    real = massing_tiles.load_shapes
+    refs = []
+
+    def tracked(year, zip_path):
+        shapes = real(year, zip_path)
+        refs.append(weakref.ref(shapes))
+        return shapes
+
+    monkeypatch.setattr(massing_tiles, "load_shapes", tracked)
+    alive = []
+
+    class Check(Fake):
+        def __call__(self, cmd, **kw):
+            gc.collect()
+            alive.append(refs[0]() is not None)
+            return super().__call__(cmd, **kw)
+
+    assert build_massing(conn, raw, out, NOW, run_fn=Check()).status == "built"
+    assert alive == [False]  # the shape set must not be held in memory while tippecanoe runs

@@ -388,3 +388,12 @@ def test_shapes_reproject_a_lonlat_faces_release(tmp_path):
     x0, y0, x1, y1 = shapely.bounds(s.geoms).T
     assert (abs(x0 - cx) < 1000).all() and (abs(x1 - cx) < 1000).all()
     assert (abs(y0 - cy) < 1000).all() and (abs(y1 - cy) < 1000).all()
+
+
+def test_shapes_of_a_footprint_release_never_have_a_negative_height(tmp_path):
+    from tilewatch.compare import load_shapes
+
+    z = _zip_release(tmp_path, "2025", "3DMassingShapefile_2025_WGS84", [box(0, 0, 10, 10)], "EPSG:3857",
+                     {"AVG_HEIGHT": [-3.0]})
+    s = load_shapes("2025", z)
+    assert s.height.tolist() == [0.0] and s.avg_height.tolist() == [-3.0]

@@ -62,6 +62,18 @@ def _is_current(sidecar: Path, sha: str) -> bool:
     return isinstance(data, dict) and data.get("sha256") == sha and data.get("version") == TILE_VERSION
 
 
+def _write_features(year: str, zip_path: Path, lines: Path) -> tuple[int, bool]:
+    """Write one GeoJSON line per shape; returns the count and whether they are roof faces. Holding the shapes only
+    here keeps over a million geometries out of memory while tippecanoe runs."""
+    shapes = load_shapes(year, zip_path)
+    n = 0
+    with lines.open("w") as fh:
+        for f in features(shapes):
+            fh.write(json.dumps(f, separators=(",", ":")) + "\n")
+            n += 1
+    return n, shapes.faces
+
+
 def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subprocess.run) -> MassingResult:
     year = releases.latest_release(conn)
     row = conn.execute("SELECT file_sha256 FROM releases WHERE year=?", (year,)).fetchone()
@@ -80,17 +92,12 @@ def build_massing(conn, raw_dir: Path, out_dir: Path, now: datetime, run_fn=subp
         work = Path(tempfile.mkdtemp(prefix="massing-", dir=raw_dir.parent))
         try:
             lines, tmp_pmtiles = work / "massing.geojsonl", out_dir / "massing.tmp.pmtiles"
-            n = 0
-            shapes = load_shapes(year, zip_path)
-            with lines.open("w") as fh:
-                for f in features(shapes):
-                    fh.write(json.dumps(f, separators=(",", ":")) + "\n")
-                    n += 1
+            n, faces = _write_features(year, zip_path, lines)  # the shapes are gone before tippecanoe starts
             cmd = ["tippecanoe", "-o", str(tmp_pmtiles), "-t", str(work), "-l", "massing", f"-Z{MIN_ZOOM}",
                    f"-z{MAX_ZOOM}", f"--maximum-tile-bytes={MAX_TILE_BYTES}", "--drop-smallest-as-needed", "-P", "--force", "-q", str(lines)]
             run_fn(cmd, check=True, capture_output=True)
             tmp_sidecar = _stage_json(sidecar, {"year": year, "sha256": sha, "version": TILE_VERSION,
-                                                     "buildings": n, "faces": shapes.faces,
+                                                     "buildings": n, "faces": faces,
                                                      "built_at": iso(now)})
             _commit(tmp_pmtiles, pmtiles, tmp_sidecar, sidecar)
         finally:
