@@ -166,7 +166,7 @@ describe('50G_NORTH3 from the export', () => {
   });
 });
 
-import { buildingLines, heightColourExpr, heightKey, massingAvailable, tileFillOpacity } from '../src/components/map/massing';
+import { buildingLines, heightExpr, massingAvailable, tileFillOpacity } from '../src/components/map/massing';
 
 describe('massing', () => {
   it('needs a real sidecar', () => {
@@ -174,20 +174,19 @@ describe('massing', () => {
     expect(massingAvailable({ year: '2025', buildings: 0 })).toBe(false);
     expect(massingAvailable({ year: '2025', sha256: 'a', buildings: 5, built_at: 'x' })).toBe(true);
   });
-  it('colours by average height on the ramp', () => {
-    const t = { 'ramp-0': '#2F2BFF', 'ramp-1': '#00B3A4', 'ramp-2': '#9BE22D', 'ramp-3': '#FFC21A', 'ramp-4': '#FF4B2B' };
-    expect(heightColourExpr(t)).toEqual(['interpolate', ['linear'], ['coalesce', ['get', 'avg_height'], 0],
-      0, '#2F2BFF', 10, '#00B3A4', 30, '#9BE22D', 80, '#FFC21A', 200, '#FF4B2B']);
+  it('extrudes by the shape height, then the building average, then 0', () => {
+    expect(heightExpr()).toEqual(['coalesce', ['get', 'height'], ['get', 'avg_height'], 0]);
   });
   it('dims the tile colours only from z14, where buildings start', () => {
     expect(tileFillOpacity(false)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.22]);
     expect(tileFillOpacity(true)).toEqual(['interpolate', ['linear'], ['zoom'], 10, 0.55, 14, 0.22, 14.5, 0.11]);
   });
-  it('builds the height key from HEIGHT_STOPS', () => {
-    expect(heightKey()).toEqual([
-      { key: 'ramp-0', label: '0 m', token: 'ramp-0' }, { key: 'ramp-1', label: '10 m', token: 'ramp-1' },
-      { key: 'ramp-2', label: '30 m', token: 'ramp-2' }, { key: 'ramp-3', label: '80 m', token: 'ramp-3' },
-      { key: 'ramp-4', label: '200+ m', token: 'ramp-4' }]);
+  it('names the roof level only for a faces release', () => {
+    expect(buildingLines({ height: 42, avg_height: 30.5, max_height: 50, height_src: '' }, '2026', true))
+      .toEqual(['This roof level 42.0 m', 'Average height 30.5 m', 'Max height 50.0 m', 'Height source: not given', '2026 massing release']);
+    expect(buildingLines({ height: 12.3, avg_height: 12.3, max_height: 0, height_src: 'LiDAR' }, '2025', false))
+      .toEqual(['Average height 12.3 m', 'Max height given as 0 in this release', 'Height source: LiDAR', '2025 massing release']);
+    expect(buildingLines({ height: null, avg_height: 30.5, max_height: 50, height_src: '' }, '2026', true)[0]).toBe('Average height 30.5 m');
   });
   it('always says where a height came from', () => {
     expect(buildingLines({ avg_height: 42.1, max_height: 50, height_src: 'LiDAR' }, '2025'))

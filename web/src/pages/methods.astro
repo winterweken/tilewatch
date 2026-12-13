@@ -89,8 +89,10 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       the 2025 release did not have, so that pair counts more change than was built.
     </p>
     <p>
-      The 3D layer is the latest release's footprints, each extruded by its <code>AVG_HEIGHT</code> (from 2026, the
-      merged height above) and standing at ground level 0, so there is no terrain. Click a building to see its average and maximum height and where the
+      The 3D layer is the latest release drawn at ground level 0, so there is no terrain. From 2026 each roof level is
+      drawn as its own flat-topped block at its height above the building's lowest ground point, so setbacks and towers
+      show; sloped roofs appear as steps. Earlier releases are one block per building at its <code>AVG_HEIGHT</code>.
+      Click a building to see its average and maximum height and where the
       height came from. Where the release gives <code>MAX_HEIGHT</code> as 0, the popup says so.
     </p>
     <h2 id="developments">Development applications</h2>
