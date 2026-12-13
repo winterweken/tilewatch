@@ -1,6 +1,12 @@
 import type { ExpressionSpecification } from 'maplibre-gl';
 
-export interface MassingInfo { year: string; sha256: string; buildings: number; built_at: string; faces?: boolean }
+export interface MassingInfo {
+  year: string; sha256: string; buildings: number; built_at: string; faces?: boolean;
+  /** The release comparisons the shapes' `ch` covers, oldest first; absent in a tile file built before them. */
+  changes?: { old: string; new: string }[];
+  /** How many removed footprints the `removed` layer holds; 0 or absent means the layer is not there. */
+  removed?: number;
+}
 
 /** True only for a real sidecar: a 4-digit year and at least one building. */
 export function massingAvailable(info: unknown): info is MassingInfo {
@@ -9,8 +15,43 @@ export function massingAvailable(info: unknown): info is MassingInfo {
   return typeof year === 'string' && /^\d{4}$/.test(year) && typeof buildings === 'number' && buildings > 0;
 }
 
-/** One colour for every building; the height is read from the shape, not the colour. */
+/** The colour of a building no picked release changed; the height is read from the shape, not the colour. */
 export const BUILDING_TOKEN = 'on-night-2';
+
+export type ChangeClass = 'added' | 'reshaped' | 'removed';
+export const CHANGE_CLASSES: ChangeClass[] = ['added', 'reshaped', 'removed'];
+export const CHANGE_LABEL: Record<ChangeClass, string> = { added: 'Added', reshaped: 'Reshaped', removed: 'Removed' };
+/** Added and reshaped colour the buildings; removed colours the footprints left on the ground. */
+export const CHANGE_TOKEN: Record<ChangeClass, string> = { added: 'lime', reshaped: 'ramp-3', removed: 'ramp-4' };
+/** How massing_tiles.CHANGE_CODE writes a class after the year in a shape's `ch` ("2023a"). */
+const CHANGE_CODE = { added: 'a', reshaped: 'r' } as const;
+
+/** The comparisons a tile file can colour by, newest first; none for a file built before `ch`. */
+export function changePairs(info: MassingInfo | null): { old: string; new: string }[] {
+  const ok = (p: unknown): p is { old: string; new: string } =>
+    !!p && typeof p === 'object' && /^\d{4}$/.test(String((p as { old?: unknown }).old)) && /^\d{4}$/.test(String((p as { new?: unknown }).new));
+  return Array.isArray(info?.changes) ? info.changes.filter(ok).sort((a, b) => b.new.localeCompare(a.new)) : [];
+}
+
+/** Building colour: what the picked release did where the shape stands, else the plain building colour. */
+export function massingColourExpr(year: string | null, tokens: Record<string, string>): ExpressionSpecification | string {
+  const plain = tokens[BUILDING_TOKEN];
+  if (!year) return plain;
+  const ch = ['coalesce', ['get', 'ch'], ''];
+  return ['case',
+    ['in', `${year}${CHANGE_CODE.added}`, ch], tokens[CHANGE_TOKEN.added],
+    ['in', `${year}${CHANGE_CODE.reshaped}`, ch], tokens[CHANGE_TOKEN.reshaped],
+    plain] as unknown as ExpressionSpecification;
+}
+
+/** "Added in the 2019 release", newest first, from a shape's `ch` ("2019a,2026r"). */
+export function changeLines(ch: unknown): string[] {
+  if (typeof ch !== 'string' || !ch) return [];
+  return ch.split(',').reverse().flatMap((t) => {
+    const m = /^(\d{4})([ar])$/.exec(t);
+    return m ? [`${m[2] === 'a' ? 'Added' : 'Reshaped'} here in the ${m[1]} release`] : [];
+  });
+}
 
 /** Extrusion height: this shape's top, else the building's average (a tile file built before roof faces), else 0. */
 export function heightExpr(): ExpressionSpecification {
@@ -34,7 +75,7 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && !Number.i
 
 /** Popup lines for a building. Always names the height source, so a height is never shown without where it came from. */
 export function buildingLines(
-  p: { height?: number | null; avg_height?: number | null; max_height?: number | null; height_src?: string | null },
+  p: { height?: number | null; avg_height?: number | null; max_height?: number | null; height_src?: string | null; ch?: unknown },
   year: string,
   faces?: boolean,
 ): string[] {
@@ -44,5 +85,5 @@ export function buildingLines(
     : p.max_height === 0 ? 'Max height given as 0 in this release' : `Max height ${p.max_height.toFixed(1)} m`;
   const src = p.height_src ? `Height source: ${p.height_src}` : 'Height source: not given';
   const level = faces && isNumber(p.height) ? [`This roof level ${p.height.toFixed(1)} m`] : [];
-  return [...level, avg, max, src, `${year} massing release`];
+  return [...level, avg, max, src, `${year} massing release`, ...changeLines(p.ch)];
 }

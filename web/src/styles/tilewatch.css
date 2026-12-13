@@ -111,6 +111,11 @@
   .tw-legend li { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; }
   .tw-legend__n { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-legend__heading { margin-top: var(--space-4); }
+  .tw-select { width: 100%; margin: 0 0 var(--space-3); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--on-night-3);
+    background: transparent; color: var(--on-night); font: inherit; font-family: var(--font-mono); font-size: 0.875rem; }
+  .tw-select option { background: var(--night); color: var(--on-night); }
+  .tw-select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .tw-select ~ .tw-legend__unit { margin-bottom: var(--space-4); }
   .tw-legend__unit { margin: 4px 0 0; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--on-night-3); }
   .tw-swatch { width: 16px; height: 16px; border-radius: 4px; opacity: .85; }
   .tw-panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }

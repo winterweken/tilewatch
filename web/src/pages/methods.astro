@@ -95,6 +95,15 @@ const fmt = (n: number) => n.toLocaleString('en-CA');
       Click a building to see its average and maximum height and where the
       height came from; from 2026 the popup also gives the roof level you clicked. Where the release gives <code>MAX_HEIGHT</code> as 0, the popup says so.
     </p>
+    <p>
+      The 3D layer is coloured by one release at a time, picked in the legend. A building is marked <em>added</em> or
+      <em>reshaped</em> when it stands where that release added or reshaped a footprint, and the footprints the release
+      removed are drawn flat on the ground. The marks go by place, not by building: the buildings drawn are always the
+      latest release's, so a building added in 2019 and redrawn since still shows as added in 2019, and one since
+      demolished shows nothing. The map's <em>Changes</em> colouring shades each tile by how many footprints the picked
+      release added, reshaped or removed in it; its bands are set from that release's own counts, so compare tiles
+      within a release, not colours across releases.
+    </p>
     <h2 id="developments">Development applications</h2>
     <p>
       The map also shows open planning applications from the City's

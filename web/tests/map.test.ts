@@ -276,3 +276,67 @@ describe('tile features for the map', () => {
     expect(flatten(old).features[0].properties).toMatchObject({ coming: 0, built: 0 });
   });
 });
+
+import { changeLines, changePairs, massingColourExpr } from '../src/components/map/massing';
+import { changeBands, flatten } from '../src/components/map/tiles';
+
+describe('massing changes', () => {
+  const info = { year: '2026', sha256: 'a', buildings: 5, built_at: 'x' };
+  it('lists the comparisons a tile file covers, newest first', () => {
+    expect(changePairs({ ...info, changes: [{ old: '2022', new: '2023' }, { old: '2025', new: '2026' }] }))
+      .toEqual([{ old: '2025', new: '2026' }, { old: '2022', new: '2023' }]);
+  });
+  it('has none for a tile file built before them, or a broken list', () => {
+    expect(changePairs(null)).toEqual([]);
+    expect(changePairs(info)).toEqual([]);
+    expect(changePairs({ ...info, changes: [{ old: 'x', new: '2023' }] as never })).toEqual([]);
+  });
+  it('colours a building by what the picked release did there', () => {
+    const tokens = { 'on-night-2': '#111111', lime: '#00ff00', 'ramp-3': '#ffaa00' };
+    expect(massingColourExpr(null, tokens)).toBe('#111111');
+    expect(massingColourExpr('2023', tokens)).toEqual(['case',
+      ['in', '2023a', ['coalesce', ['get', 'ch'], '']], '#00ff00',
+      ['in', '2023r', ['coalesce', ['get', 'ch'], '']], '#ffaa00',
+      '#111111']);
+  });
+  it('says in the popup which releases changed the place, newest first', () => {
+    expect(changeLines('2019a,2026r')).toEqual(['Reshaped here in the 2026 release', 'Added here in the 2019 release']);
+    expect(changeLines('')).toEqual([]);
+    expect(changeLines(undefined)).toEqual([]);
+    expect(changeLines('junk,2023a')).toEqual(['Added here in the 2023 release']);
+    expect(buildingLines({ avg_height: 10, max_height: 12, height_src: 'LiDAR', ch: '2023a' }, '2026').at(-1))
+      .toBe('Added here in the 2023 release');
+  });
+});
+
+describe('tile change bands', () => {
+  const tile = (name: string, changes?: Record<string, number>) => ({
+    type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [0, 0] },
+    properties: { name, skp: { edition: '2026', verdict: 'current' }, dwg: { edition: '2019', verdict: 'stale' }, ...(changes ? { changes } : {}) },
+  });
+  const fc = (features: ReturnType<typeof tile>[]) => ({ type: 'FeatureCollection' as const, features });
+  it('flattens the per-release counts into chg_<year>', () => {
+    const p = flatten(fc([tile('A', { '2023': 4, '2025': 0 })])).features[0].properties!;
+    expect(p.chg_2023).toBe(4);
+    expect(p.chg_2025).toBe(0);
+  });
+  it('offers no bands when the tiles carry no counts', () => {
+    expect(changeBands(flatten(fc([tile('A')])), '2023')).toEqual([]);
+    expect(changeBands(null, '2023')).toEqual([]);
+    expect(changeBands(flatten(fc([tile('A', { '2023': 4 })])), null)).toEqual([]);
+  });
+  it('puts every tile in exactly one band', () => {
+    const counts = [0, 0, 1, 2, 3, 5, 8, 40, 300];
+    const flat = flatten(fc(counts.map((n, i) => tile(`T${i}`, { '2023': n }))));
+    const bands = changeBands(flat, '2023');
+    expect(bands.map((b) => b.key)).toEqual(['none', 'band0', 'band1', 'band2']);
+    expect(bands[0]).toMatchObject({ label: 'No changes', min: 0, count: 2 });
+    expect(bands.reduce((s, b) => s + b.count, 0)).toBe(counts.length);
+    expect(bands.slice(1).map((b) => b.min)).toEqual([...bands.slice(1).map((b) => b.min)].sort((a, b) => a - b));
+    expect(new Set(bands.map((b) => b.min)).size).toBe(4);
+  });
+  it('still makes distinct bands when one tile changed', () => {
+    const bands = changeBands(flatten(fc([tile('A', { '2023': 1 }), tile('B', { '2023': 0 })])), '2023');
+    expect(bands.map((b) => b.count)).toEqual([1, 1, 0, 0]);
+  });
+});
