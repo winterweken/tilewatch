@@ -12,10 +12,10 @@ from tilewatch.developments.build import tile_sites
 from tilewatch.events import iso
 from tilewatch.observe import last_good_obs, latest_index, served_in
 from tilewatch.releases import edition_of, folder_year, known_years, latest_release, release_dates
-from tilewatch.verdicts import FOOTPRINT, verdict
+from tilewatch.verdicts import FOOTPRINT, is_retrace, retrace_share, verdict
 
 SOURCES = ("tile_index", "tile_files", "massing_releases", "applications", "lots")
-VERDICTS = ("current", "unchanged", "stale", "unknown")
+VERDICTS = ("current", "unchanged", "redrawn", "stale", "unknown")
 MAX_EVENTS = 500
 MAX_TILE_EVENTS = 50
 
@@ -34,7 +34,7 @@ def _event(r: sqlite3.Row) -> dict:
 
 
 def _file_view(conn, tile: str, fmt: str, url: str, dates, years: list[str],
-               tile_pairs: dict) -> tuple[dict, list[dict], dict]:
+               tile_pairs: dict, redrawn: set) -> tuple[dict, list[dict], dict]:
     o = last_good_obs(conn, tile, fmt)
     if o is not None and o.url != url:
         o = None  # the last good check was of an older link: it says nothing about the file at this one
@@ -48,7 +48,7 @@ def _file_view(conn, tile: str, fmt: str, url: str, dates, years: list[str],
         "edition": edition_of(o.last_modified, dates) if o else None,
         "served_in": [h["folder_year"] for h in history if h["same_as_current"]],
     }
-    v = verdict(view["edition"] if view["present"] else None, years, tile_pairs)
+    v = verdict(view["edition"] if view["present"] else None, years, tile_pairs, redrawn)
     view["verdict"] = v["status"]
     view["changes_since"] = ({k: v["since"][k] for k in FOOTPRINT}
                              if v["status"] in ("stale", "unchanged") else None)
@@ -76,14 +76,19 @@ def _pair_totals(by_tile: dict) -> list[dict]:
     totals: dict[tuple[str, str], dict] = {}
     for tile, pairs in by_tile.items():
         for key, c in pairs.items():
-            t = totals.setdefault(key, {"old": key[0], "new": key[1], **dict.fromkeys(FOOTPRINT, 0),
+            t = totals.setdefault(key, {"old": key[0], "new": key[1], **dict.fromkeys(FOOTPRINT, 0), "polygons_old": 0,
                                         "tiles_changed": 0, "outside_grid": dict.fromkeys(FOOTPRINT, 0)})
-            for k in FOOTPRINT:
+            for k in (*FOOTPRINT, "polygons_old"):
                 t[k] += c[k]
             if tile == OUTSIDE:
                 t["outside_grid"] = {k: c[k] for k in FOOTPRINT}
             elif any(c[k] for k in FOOTPRINT):
                 t["tiles_changed"] += 1
+    # A city-wide re-trace is marked, with the share that marks it: it never makes a file stale (see verdicts).
+    for t in totals.values():
+        share = retrace_share(t)
+        t["redrawn_share"] = None if share is None else round(share, 4)
+        t["redrawn"] = is_retrace(t)
     return [totals[k] for k in sorted(totals)]
 
 
@@ -105,6 +110,8 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     dates = release_dates(conn)
     years = known_years(conn)
     by_tile = _pair_counts(conn)
+    pair_totals = _pair_totals(by_tile)
+    redrawn = {(t["old"], t["new"]) for t in pair_totals if t["redrawn"]}
     sites_by_tile = tile_sites(conn, out_dir)
     coming_tiles = coming_sites = built_tiles = built_sites = 0
     features, skp_ed, dwg_ed, folders = [], Counter(), Counter(), Counter()
@@ -112,8 +119,8 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
     for name in sorted(tiles):
         t = tiles[name]
         tile_pairs = by_tile.get(name, {})
-        skp, skp_hist, skp_verdict = _file_view(conn, name, "skp", t.skp_url, dates, years, tile_pairs)
-        dwg, dwg_hist, dwg_verdict = _file_view(conn, name, "dwg", t.dwg_url, dates, years, tile_pairs)
+        skp, skp_hist, skp_verdict = _file_view(conn, name, "skp", t.skp_url, dates, years, tile_pairs, redrawn)
+        dwg, dwg_hist, dwg_verdict = _file_view(conn, name, "dwg", t.dwg_url, dates, years, tile_pairs, redrawn)
         skp_v[skp["verdict"]] += 1
         dwg_v[dwg["verdict"]] += 1
         folder = folder_year(t.skp_url)
@@ -158,7 +165,7 @@ def export(conn: sqlite3.Connection, out_dir: Path, now: datetime) -> None:
         "releases": [{"year": y, "published": dates[y].isoformat()} for y in years],
         "skp_by_verdict": {k: skp_v[k] for k in VERDICTS},
         "dwg_by_verdict": {k: dwg_v[k] for k in VERDICTS},
-        "pairs": _pair_totals(by_tile),
+        "pairs": pair_totals,
         "developments": {"coming_tiles": coming_tiles, "coming_sites": coming_sites, "built_tiles": built_tiles,
                          "built_sites": built_sites},
     })

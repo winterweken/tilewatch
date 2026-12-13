@@ -167,10 +167,11 @@ def test_summary_has_verdicts_and_pair_totals(conn, tmp_path):
     s = read(tmp_path / "summary.json")
     assert s["latest_release"] == "2025"
     assert [r["year"] for r in s["releases"]] == SEED_YEARS and s["releases"][-1]["published"] == "2025-12-02"
-    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "stale": 1, "unknown": 0}
+    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "redrawn": 0, "stale": 1, "unknown": 0}
     p = {(x["old"], x["new"]): x for x in s["pairs"]}
     assert len(p) == 8
     assert p[("2022", "2023")] == {"old": "2022", "new": "2023", "added": 5, "reshaped": 0, "removed": 0,
+                                   "polygons_old": 0, "redrawn_share": None, "redrawn": False,
                                    "tiles_changed": 1, "outside_grid": {"added": 1, "reshaped": 0, "removed": 0}}
     props = {f["properties"]["name"]: f["properties"] for f in read(tmp_path / "tiles.geojson")["features"]}
     assert props["50G_NORTH3"]["skp"]["verdict"] == "stale"
@@ -185,10 +186,28 @@ def test_summary_has_verdicts_and_pair_totals(conn, tmp_path):
     assert "massing_releases" in read(tmp_path / "status.json")["sources"]
 
 
+def test_a_city_wide_retrace_does_not_make_a_file_stale(conn, tmp_path):
+    # 2023→2025 reshaped 85 of the 100 footprints the city had: a re-trace. The 2021 SketchUp file of 50G_NORTH3 has no
+    # change in an ordinary pair, so it reads "redrawn", not stale and not unchanged.
+    _with_pairs(conn, {("2023", "2025", "50G_NORTH3"): {"polygons_old": 60, "reshaped": 50, "added": 7},
+                       ("2023", "2025", "52K"): {"polygons_old": 40, "reshaped": 30, "removed": 5},
+                       ("2021", "2022", "52K"): {"polygons_old": 40, "added": 1}})
+    export(conn, tmp_path, NOW)
+    s = read(tmp_path / "summary.json")
+    p = {(x["old"], x["new"]): x for x in s["pairs"]}
+    assert p[("2023", "2025")]["redrawn"] is True and p[("2023", "2025")]["redrawn_share"] == 0.85
+    assert p[("2021", "2022")]["redrawn"] is False and p[("2021", "2022")]["redrawn_share"] == 0.0
+    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "redrawn": 1, "stale": 0, "unknown": 0}
+    f = read(tmp_path / "tiles/50G_NORTH3.json")["skp"]
+    assert f["verdict"]["status"] == "redrawn" and f["changes_since"] is None
+    assert f["verdict"]["redrawn_in"] == [{"old": "2023", "new": "2025", "added": 7, "reshaped": 50, "removed": 0}]
+    assert f["verdict"]["changed_in"] == [] and not any(f["verdict"]["since"].values())
+
+
 def test_no_pairs_yet_exports_unknown(conn, tmp_path):
     export(conn, tmp_path, NOW)
     s = read(tmp_path / "summary.json")
-    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "stale": 0, "unknown": 1}
+    assert s["skp_by_verdict"] == {"current": 1, "unchanged": 0, "redrawn": 0, "stale": 0, "unknown": 1}
     assert s["pairs"] == [] and s["latest_release"] == "2025"
     assert read(tmp_path / "tiles/50G_NORTH3.json")["pairs"] == []
 

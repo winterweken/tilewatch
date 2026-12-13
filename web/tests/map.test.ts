@@ -108,12 +108,13 @@ describe('verdictColour', () => {
   it('uses the agreed ramp steps', () => {
     expect(verdictColour('current')).toBe('var(--ramp-2)');
     expect(verdictColour('unchanged')).toBe('var(--ramp-1)');
+    expect(verdictColour('redrawn')).toBe('var(--ramp-0)');
     expect(verdictColour('stale')).toBe('var(--ramp-3)');
     expect(verdictColour('unknown')).toBe('var(--strong)');
     expect(verdictColour(null)).toBe('var(--strong)');
   });
   it('never uses ramp-4', () => {
-    for (const s of ['current', 'unchanged', 'stale', 'unknown', null, undefined] as const) {
+    for (const s of ['current', 'unchanged', 'redrawn', 'stale', 'unknown', null, undefined] as const) {
       expect(verdictColour(s)).not.toMatch(/ramp-4/);
     }
   });
@@ -127,11 +128,12 @@ describe('editionColour follows the latest release in the data', () => {
 });
 
 describe('verdictLegend', () => {
-  it('lists the four verdicts in a fixed order with counts', () => {
-    const items = verdictLegend({ stale: 7, current: 59, unknown: 0, unchanged: 99 });
-    expect(items.map((i) => i.label)).toEqual(['Current', 'Old, unchanged', 'Stale', 'Not known yet']);
-    expect(items.map((i) => i.count)).toEqual([59, 99, 7, 0]);
-    expect(items[2].colour).toBe('var(--ramp-3)');
+  it('lists the five verdicts in a fixed order with counts', () => {
+    const items = verdictLegend({ stale: 7, current: 59, unknown: 0, unchanged: 99, redrawn: 3 });
+    expect(items.map((i) => i.label)).toEqual(['Current', 'Old, unchanged', 'Old, redrawn since', 'Stale', 'Not known yet']);
+    expect(items.map((i) => i.count)).toEqual([59, 99, 3, 7, 0]);
+    expect(items[2].colour).toBe('var(--ramp-0)');
+    expect(items[3].colour).toBe('var(--ramp-3)');
   });
 });
 
@@ -139,6 +141,10 @@ describe('verdictLine', () => {
   it('says what each verdict means', () => {
     expect(verdictLine(v({ status: 'current', edition: '2025' }))).toBe('Current: cut from the 2025 release');
     expect(verdictLine(v({}))).toBe('Old, unchanged: no footprint changes since the 2021 release');
+    expect(verdictLine(v({ status: 'redrawn', redrawn_in: [{ old: '2025', new: '2026', added: 38, reshaped: 303, removed: 133 }] })))
+      .toBe('Old, redrawn since: the City redrew the city for 2026, so footprints cannot say what changed since the 2021 release');
+    expect(verdictLine(v({ status: 'redrawn' })))
+      .toBe('Old, redrawn since: the City has redrawn the city, so footprints cannot say what changed since the 2021 release');
     expect(verdictLine(v({ status: 'stale', since: { ...ZERO, added: 38, reshaped: 2, removed: 13 } })))
       .toBe('Stale: 38 added, 2 reshaped, 13 removed since the 2021 release');
     expect(verdictLine(v({ status: 'stale', since: { ...ZERO, added: 5 } }))).toBe('Stale: 5 added since the 2021 release');

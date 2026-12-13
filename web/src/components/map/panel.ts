@@ -13,6 +13,8 @@ export interface VerdictDetail {
   edition: string | null;
   latest: string | null;
   changed_in: { old: string; new: string; added: number; reshaped: number; removed: number }[];
+  /** The city-wide re-traces since the file's edition: they never make it stale. Absent in data from before them. */
+  redrawn_in?: { old: string; new: string; added: number; reshaped: number; removed: number }[];
   since: Since;
   missing: [string, string][];
 }
@@ -99,6 +101,11 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function verdictLine(v: VerdictDetail): string {
   if (v.status === 'current') return `Current: cut from ${release(v.edition ?? v.latest ?? '')}`;
   if (v.status === 'unchanged') return `Old, unchanged: no footprint changes since ${release(v.edition!)}`;
+  if (v.status === 'redrawn') {
+    const years = (v.redrawn_in ?? []).map((p) => p.new);
+    const by = years.length ? `the City redrew the city for ${years.join(' and ')}` : 'the City has redrawn the city';
+    return `Old, redrawn since: ${by}, so footprints cannot say what changed since ${release(v.edition!)}`;
+  }
   if (v.status === 'stale') {
     const parts = (['added', 'reshaped', 'removed'] as const).filter((k) => v.since[k]).map((k) => `${v.since[k]} ${k}`);
     return `Stale: ${parts.join(', ')} since ${release(v.edition!)}`;
