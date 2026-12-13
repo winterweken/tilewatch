@@ -630,6 +630,11 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
         <p className="tw-pane__text">
           Stale means footprints changed after the release the file was cut from. The folder name is not the file's age.
         </p>
+        {summary.folder === 2026 && (
+          <p className="tw-pane__text">
+            Major change in the 2026 tiles: each building is now several pieces.
+          </p>
+        )}
         {liveNotice && <p className="tw-pane__notice" role="status">{liveNotice}</p>}
         <form className="tw-search" onSubmit={onSearch} role="search">
           <label className="ndy-sr" htmlFor="tile-search">Find a tile</label>
