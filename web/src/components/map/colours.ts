@@ -53,7 +53,7 @@ export function resolveColour(css: string, tokens: Record<string, string>): stri
   return css;
 }
 
-export const TOKEN_NAMES = ['ramp-0', 'ramp-1', 'ramp-2', 'ramp-3', 'ramp-4', 'strong', 'night', 'on-night-3', 'lime', 'on-night',
+export const TOKEN_NAMES = ['ramp-0', 'ramp-1', 'ramp-2', 'ramp-3', 'ramp-4', 'strong', 'night', 'on-night-2', 'on-night-3', 'lime', 'on-night',
   'dev-built'] as const;
 
 export function readTokens(el: Element = document.documentElement): Record<string, string> {
