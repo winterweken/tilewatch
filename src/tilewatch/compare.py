@@ -3,6 +3,10 @@
 Re-implemented from the post's method: in the shapefiles' native Web Mercator, every polygon of one release finds its
 best match (highest intersection over union) among the other release's polygons, independently in each direction, so
 splits and merges come out as "reshaped". Everything here is vectorised; nothing loops per polygon in Python.
+
+Two layouts exist. To 2025 a release has one footprint per building. From 2026 it has 3D faces (PolygonZ), many per
+building, grouped by `buildingid`: those faces are merged into one footprint per building as they are read, so a pair
+always compares buildings with buildings.
 """
 import math
 import zipfile
@@ -21,8 +25,9 @@ RESHAPED_IOU = 0.30
 HEIGHT_DELTA_M = 0.5
 OUTSIDE = "_outside"
 # 2: v1 pairs were computed with swapped height fields. 3: pairs also store their changed footprints (pair_changes).
+# 4: the 2026 layout's faces are merged into one footprint per building before comparing.
 # A bump makes the nightly run recompute every pair.
-METHOD_VERSION = 3
+METHOD_VERSION = 4
 CHUNK = 200_000
 # IoU is rounded before it is classified, so a ratio that is exactly 0.95 or 0.30 on paper is not lost to float noise.
 IOU_DECIMALS = 9
@@ -31,6 +36,13 @@ COUNT_KEYS = ("polygons_old", "polygons_new", "same", "reshaped", "added", "remo
               "src_relabel", "surf_zeroed", "msl_zeroed")
 _NUMERIC = {"avg_height": "AVG_HEIGHT", "max_height": "MAX_HEIGHT", "surf_elev": "SURF_ELEV",
             "height_msl": "HEIGHT_MSL"}
+# The 2026 layout: faces grouped by building, each with its ground elevation and its height above it.
+PARTS_ID, PARTS_BASE, PARTS_HEIGHT = "buildingid", "baseelev", "bldgheight"
+# A face whose 2D outline is smaller than this (square EPSG:3857 units) is a wall seen from above, not footprint.
+FACE_MIN_AREA = 0.05
+# Faces of one building are unioned on this grid: detailed models' faces don't always meet exactly.
+GRID = 0.01
+PARTS_BATCH = 250_000
 
 
 @dataclass
@@ -95,6 +107,8 @@ def load_release(year: str, zip_path: Path) -> Release:
     if crs not in ("EPSG:3857", "EPSG:4326"):
         raise ValueError(f"{year} release: geometry in {crs}, expected EPSG:3857 or EPSG:4326")
     present = set(info["fields"])
+    if PARTS_ID in present:
+        return _load_parts(year, path, present, int(info["features"]), crs)
     wanted = [f for f in (*_NUMERIC.values(), "HEIGHT_SRC") if f in present]
     meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=wanted)
     data = dict(zip(meta["fields"], fields, strict=True))  # file order, not the order of `columns=`
@@ -107,6 +121,87 @@ def load_release(year: str, zip_path: Path) -> Release:
     attrs["height_src"] = (np.full(n, "", dtype=object) if src is None
                            else np.array([str(s or "").strip() for s in src], dtype=object))
     return _clean(year, geoms, attrs)
+
+
+def _union(geoms: np.ndarray) -> shapely.Geometry:
+    try:
+        return shapely.union_all(geoms, grid_size=GRID)
+    except shapely.errors.GEOSException:  # clean each face first
+        return shapely.union_all(shapely.make_valid(shapely.set_precision(geoms, GRID)), grid_size=GRID)
+
+
+def _load_parts(year: str, path: str, present: set[str], n: int, crs: str) -> Release:
+    """The 2026 layout: one footprint per `buildingid`, the union of its faces' 2D outlines.
+
+    Heights come from the faces: ground (`surf_elev`) is the lowest `baseelev`, the top (`height_msl`) is the faces'
+    `baseelev + bldgheight` averaged over their footprint area, `avg_height` is that top above ground and `max_height`
+    the highest face above ground. The layout has no `HEIGHT_SRC`. Read in batches, so a release of millions of faces
+    never sits in memory as 3D geometry.
+    """
+    missing = {PARTS_BASE, PARTS_HEIGHT} - present
+    if missing:
+        raise ValueError(f"{year} release: building parts without {', '.join(sorted(missing))}")
+    ids, tops, bases, areas, faces, face_ids = [], [], [], [], [], []
+    for skip in range(0, max(n, 1), PARTS_BATCH):
+        meta, _fids, wkb, fields = pyogrio.raw.read(path, columns=[PARTS_ID, PARTS_BASE, PARTS_HEIGHT],
+                                                    force_2d=True, skip_features=skip, max_features=PARTS_BATCH)
+        data = dict(zip(meta["fields"], fields, strict=True))
+        bid = np.asarray(data[PARTS_ID]).astype(np.int64)
+        base = np.asarray(data[PARTS_BASE], dtype=float)  # a missing value stays NaN, never a real zero
+        top = base + np.asarray(data[PARTS_HEIGHT], dtype=float)
+        geoms = shapely.from_wkb(wkb, on_invalid="ignore")
+        if crs == "EPSG:4326":
+            geoms = shapely.transform(geoms, _to_mercator)
+        ok = ~shapely.is_missing(geoms)
+        bad = ok & ~shapely.is_valid(geoms)
+        if bad.any():
+            geoms[bad] = shapely.buffer(geoms[bad], 0)
+        area = np.where(ok, shapely.area(geoms), 0.0)
+        face = area > FACE_MIN_AREA
+        ids.append(bid)
+        tops.append(top)
+        bases.append(base)
+        areas.append(np.where(face, area, 0.0))
+        faces.append(geoms[face])
+        face_ids.append(bid[face])
+    bid, top, base, area = (np.concatenate(a) for a in (ids, tops, bases, areas))
+    faces, face_ids = np.concatenate(faces), np.concatenate(face_ids)
+
+    buildings, inv = np.unique(face_ids, return_inverse=True)  # only buildings with footprint
+    k = len(buildings)
+    if k == 0:
+        nan = np.full(0, np.nan)
+        return _clean(year, np.empty(0, dtype=object), {"avg_height": nan, "max_height": nan, "surf_elev": nan,
+                                                        "height_msl": nan, "height_src": np.full(0, "", dtype=object)})
+    # Heights use only the measurements a face has; a building with none keeps NaN, like the footprint layout.
+    face_area = area[area > 0]
+    face_top = top[area > 0]
+    known = np.isfinite(face_top)
+    weight = np.bincount(inv[known], weights=face_area[known], minlength=k)
+    roof = np.bincount(inv[known], weights=face_top[known] * face_area[known], minlength=k)
+    roof = np.divide(roof, weight, out=np.full(k, np.nan), where=weight > 0)
+    # Ground and highest point count every part of the building, walls included.
+    where = np.searchsorted(buildings, bid)
+    on = (where < k) & (buildings[np.minimum(where, k - 1)] == bid)
+    ground = np.full(k, np.inf)
+    has_base = on & np.isfinite(base)
+    np.minimum.at(ground, where[has_base], base[has_base])
+    ground[np.isinf(ground)] = np.nan
+    highest = np.full(k, -np.inf)
+    has_top = on & np.isfinite(top)
+    np.maximum.at(highest, where[has_top], top[has_top])
+    highest[np.isinf(highest)] = np.nan
+
+    footprints = np.empty(k, dtype=object)
+    order = np.argsort(inv, kind="stable")
+    starts = np.flatnonzero(np.r_[True, np.diff(inv[order]) != 0])
+    ends = np.r_[starts[1:], len(order)]
+    for b, (s, e) in enumerate(zip(starts, ends, strict=True)):
+        group = faces[order[s:e]]
+        footprints[b] = group[0] if e - s == 1 else _union(group)
+    attrs = {"avg_height": roof - ground, "max_height": highest - ground, "surf_elev": ground, "height_msl": roof,
+             "height_src": np.full(k, "", dtype=object)}
+    return _clean(year, footprints, attrs)
 
 
 def compare(old: Release, new: Release, chunk: int = CHUNK) -> PairResult:

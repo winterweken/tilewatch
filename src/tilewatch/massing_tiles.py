@@ -26,7 +26,8 @@ from tilewatch.publish import stderr_tail as _stderr
 PREV = "massing.prev.pmtiles"
 # Bump when the tippecanoe options change, so the next nightly run rebuilds an unchanged release.
 # 2: tiles start at z14 (z13 tiles were up to 360 KB and drawn nearly transparent) and are capped at 100 KB.
-TILE_VERSION = 2
+# 3: the 2026 layout is read as one footprint per building, not one feature per 3D face.
+TILE_VERSION = 3
 MIN_ZOOM, MAX_ZOOM, MAX_TILE_BYTES = 14, 16, 100_000
 
 
