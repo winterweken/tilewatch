@@ -11,7 +11,7 @@ import {
 } from './massing';
 import TilePanel from './TilePanel';
 import {
-  atParam, BADGE_MIN, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
+  atParam, BADGE_MIN, devStartsOn, DEV_BLOCK_MIN, devAvailable, devFilter, siteLines, STATUS_LABEL, STATUS_ORDER, STATUS_TOKEN, statusColourExpr, tileBadges,
   type DevInfo,
 } from './developments';
 import { dwellingColourExpr, dwellingKey, dwellingLines, dwellingsAvailable, type DwellingInfo } from './dwellings';
@@ -434,10 +434,12 @@ export default function TileMap({ summary, basemapUrl, notice }: Props) {
       map.addLayer({ id: 'tile-selected', type: 'line', source: 'tiles', filter: ['==', ['get', 'name'], ''],
         paint: { 'line-color': tokens.lime, 'line-width': 2.5 } }, labels);
       const fromUrl = new URL(window.location.href).searchParams.get('tile');
+      // A link to a development site (?at=) opens with Developments on; a plain page load has them off.
+      const at = atParam(window.location.search);
+      if (devStartsOn(window.location.search)) { devOnRef.current = true; setDevOn(true); }
       syncMassing(map);
       syncDev(map);
       syncDwell(map);
-      const at = atParam(window.location.search);
       if (at) map.jumpTo({ center: [at.lon, at.lat], zoom: at.zoom });
       if (fromUrl && fc.features.some((f) => f.properties?.name === fromUrl)) select(fromUrl, !at);
     });

@@ -8,7 +8,7 @@ Tilewatch checks every tile every night and says how old it really is, and wheth
 
 Unofficial. Not affiliated with the City of Toronto.
 
-![The Tilewatch map: Toronto's 165 tiles coloured by verdict, with open development applications.](docs/map.jpg)
+![The Tilewatch map: Toronto's 165 tiles coloured by verdict; open development applications can be turned on.](docs/map.jpg)
 
 ## What it does
 
