@@ -49,3 +49,7 @@ http://tilewatch.notdedyet.com {
 		file_server
 	}
 }
+
+# Other sites on this box drop their own blocks here, so this file (which deploy.sh overwrites) never has to
+# carry them: comments.notdedyet.com from notdedyet's deploy/remark42/install.sh.
+import /etc/caddy/sites/*.caddy
